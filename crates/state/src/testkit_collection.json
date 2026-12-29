@@ -1,0 +1,402 @@
+{
+  "data": {
+    "MediaListCollection": {
+      "hasNextChunk": false,
+      "lists": [
+        {
+          "name": "Watching",
+          "isCustomList": false,
+          "isSplitCompletedList": false,
+          "status": "CURRENT",
+          "entries": [
+            {
+              "id": 912001,
+              "userId": 210948,
+              "mediaId": 154587,
+              "status": "CURRENT",
+              "score": 85,
+              "progress": 7,
+              "progressVolumes": null,
+              "repeat": 0,
+              "private": false,
+              "notes": "Rewatch after S2 airs",
+              "hiddenFromStatusLists": false,
+              "customLists": [{ "name": "Rewatch", "enabled": true }],
+              "startedAt": { "year": 2026, "month": 3, "day": 1 },
+              "completedAt": null,
+              "updatedAt": 1767225600,
+              "createdAt": 1767000000,
+              "media": {
+                "id": 154587,
+                "type": "ANIME",
+                "episodes": 28,
+                "chapters": null,
+                "volumes": null,
+                "title": { "romaji": "Sousou no Frieren", "english": "Frieren: Beyond Journey's End" },
+                "coverImage": {
+                  "large": "https://s4.anilist.co/frieren-l.png",
+                  "medium": "https://s4.anilist.co/frieren-m.png"
+                }
+              }
+            },
+            {
+              "id": 912002,
+              "userId": 210948,
+              "mediaId": 21,
+              "status": "CURRENT",
+              "score": null,
+              "progress": 3,
+              "progressVolumes": null,
+              "repeat": 1,
+              "private": true,
+              "notes": null,
+              "hiddenFromStatusLists": true,
+              "customLists": [],
+              "startedAt": { "year": 2026, "month": 0, "day": 0 },
+              "completedAt": null,
+              "updatedAt": 1767000000,
+              "createdAt": 1766900000,
+              "media": {
+                "id": 21,
+                "type": "ANIME",
+                "episodes": null,
+                "chapters": null,
+                "volumes": null,
+                "title": { "romaji": "One Piece", "english": null },
+                "coverImage": {}
+              }
+            },
+            {
+              "id": 912003,
+              "userId": 210948,
+              "mediaId": 16498,
+              "status": "CURRENT",
+              "score": 0,
+              "progress": 1,
+              "progressVolumes": null,
+              "repeat": 0,
+              "private": false,
+              "notes": "Holding judgement until the adaptation catches up with the manga",
+              "hiddenFromStatusLists": false,
+              "customLists": [],
+              "startedAt": { "year": 2026, "month": 11, "day": 30 },
+              "completedAt": null,
+              "updatedAt": 1766400000,
+              "createdAt": 1766400000,
+              "media": {
+                "id": 16498,
+                "type": "ANIME",
+                "episodes": 24,
+                "chapters": null,
+                "volumes": null,
+                "title": {
+                  "romaji": "The Genuinely Quite Long Romaji Title Of An Anime Kept Around To Exercise How Table Rows Wrap Lengthy Titles Without Breaking The Layout",
+                  "english": null
+                },
+                "coverImage": {
+                  "large": "https://s4.anilist.co/longtitle-l.png",
+                  "medium": "https://s4.anilist.co/longtitle-m.png"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "Planning",
+          "isCustomList": false,
+          "isSplitCompletedList": false,
+          "status": "PLANNING",
+          "entries": [
+            {
+              "id": 912011,
+              "userId": 210948,
+              "mediaId": 925,
+              "status": "PLANNING",
+              "score": null,
+              "progress": 0,
+              "progressVolumes": null,
+              "repeat": 0,
+              "private": false,
+              "notes": "Start when the final season finishes airing",
+              "hiddenFromStatusLists": false,
+              "customLists": [],
+              "startedAt": null,
+              "completedAt": null,
+              "updatedAt": 1765800000,
+              "createdAt": 1765000000,
+              "media": {
+                "id": 925,
+                "type": "ANIME",
+                "episodes": null,
+                "chapters": null,
+                "volumes": null,
+                "title": { "romaji": "JoJo no Kimyou na Bouken", "english": "JoJo's Bizarre Adventure" },
+                "coverImage": {
+                  "large": "https://s4.anilist.co/jojo-l.png",
+                  "medium": "https://s4.anilist.co/jojo-m.png"
+                }
+              }
+            },
+            {
+              "id": 912012,
+              "userId": 210948,
+              "mediaId": 108465,
+              "status": "PLANNING",
+              "score": null,
+              "progress": 0,
+              "progressVolumes": null,
+              "repeat": 0,
+              "private": false,
+              "notes": null,
+              "hiddenFromStatusLists": false,
+              "customLists": [],
+              "startedAt": null,
+              "completedAt": null,
+              "updatedAt": 1765700000,
+              "createdAt": 1765700000,
+              "media": {
+                "id": 108465,
+                "type": "ANIME",
+                "episodes": 13,
+                "chapters": null,
+                "volumes": null,
+                "title": { "romaji": "Sousou no Frieren: Zoku-hen", "english": null },
+                "coverImage": {
+                  "large": "https://s4.anilist.co/frieren2-l.png",
+                  "medium": "https://s4.anilist.co/frieren2-m.png"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "Completed",
+          "isCustomList": false,
+          "isSplitCompletedList": false,
+          "status": "COMPLETED",
+          "entries": [
+            {
+              "id": 912021,
+              "userId": 210948,
+              "mediaId": 154587,
+              "status": "COMPLETED",
+              "score": 95,
+              "progress": 28,
+              "progressVolumes": null,
+              "repeat": 2,
+              "private": false,
+              "notes": "An all-timer",
+              "hiddenFromStatusLists": false,
+              "customLists": [{ "name": "All-time", "enabled": true }],
+              "startedAt": { "year": 2024, "month": 1, "day": 5 },
+              "completedAt": { "year": 2024, "month": 4, "day": 12 },
+              "updatedAt": 1762000000,
+              "createdAt": 1761000000,
+              "media": {
+                "id": 154587,
+                "type": "ANIME",
+                "episodes": 28,
+                "chapters": null,
+                "volumes": null,
+                "title": { "romaji": "Sousou no Frieren", "english": "Frieren: Beyond Journey's End" },
+                "coverImage": {
+                  "large": "https://s4.anilist.co/frieren-xl-l.png",
+                  "medium": "https://s4.anilist.co/frieren-xl-m.png"
+                }
+              }
+            },
+            {
+              "id": 912022,
+              "userId": 210948,
+              "mediaId": 30642,
+              "status": "COMPLETED",
+              "score": 90,
+              "progress": 145,
+              "progressVolumes": 13,
+              "repeat": 0,
+              "private": false,
+              "notes": null,
+              "hiddenFromStatusLists": false,
+              "customLists": [],
+              "startedAt": { "year": 2025, "month": 7, "day": 1 },
+              "completedAt": { "year": 2025, "month": 12, "day": 24 },
+              "updatedAt": 1766500000,
+              "createdAt": 1765000000,
+              "media": {
+                "id": 30642,
+                "type": "MANGA",
+                "episodes": null,
+                "chapters": 145,
+                "volumes": 13,
+                "title": { "romaji": "Sousou no Frieren (Manga)", "english": "Frieren: Beyond Journey's End (Manga)" },
+                "coverImage": {
+                  "large": "https://s4.anilist.co/manga-l.png",
+                  "medium": "https://s4.anilist.co/manga-m.png"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "Paused",
+          "isCustomList": false,
+          "isSplitCompletedList": false,
+          "status": "PAUSED",
+          "entries": [
+            {
+              "id": 912031,
+              "userId": 210948,
+              "mediaId": 20,
+              "status": "PAUSED",
+              "score": 70,
+              "progress": 110,
+              "progressVolumes": null,
+              "repeat": 0,
+              "private": false,
+              "notes": "Will resume when the arc improves",
+              "hiddenFromStatusLists": false,
+              "customLists": [],
+              "startedAt": { "year": 2026, "month": 1, "day": 15 },
+              "completedAt": null,
+              "updatedAt": 1765500000,
+              "createdAt": 1764000000,
+              "media": {
+                "id": 20,
+                "type": "ANIME",
+                "episodes": 220,
+                "chapters": null,
+                "volumes": null,
+                "title": { "romaji": "Naruto", "english": "Naruto" },
+                "coverImage": {
+                  "large": "https://s4.anilist.co/naruto-l.png",
+                  "medium": "https://s4.anilist.co/naruto-m.png"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "Dropped",
+          "isCustomList": false,
+          "isSplitCompletedList": false,
+          "status": "DROPPED",
+          "entries": [
+            {
+              "id": 912041,
+              "userId": 210948,
+              "mediaId": 30276,
+              "status": "DROPPED",
+              "score": 35,
+              "progress": 4,
+              "progressVolumes": null,
+              "repeat": 0,
+              "private": false,
+              "notes": "Not for me",
+              "hiddenFromStatusLists": false,
+              "customLists": [],
+              "startedAt": { "year": 2026, "month": 6, "day": 2 },
+              "completedAt": null,
+              "updatedAt": 1764800000,
+              "createdAt": 1764800000,
+              "media": {
+                "id": 30276,
+                "type": "ANIME",
+                "episodes": 12,
+                "chapters": null,
+                "volumes": null,
+                "title": { "romaji": "One Punch Man Season 2", "english": "One-Punch Man Season 2" },
+                "coverImage": {
+                  "large": "https://s4.anilist.co/opm2-l.png",
+                  "medium": "https://s4.anilist.co/opm2-m.png"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "Rewatching",
+          "isCustomList": false,
+          "isSplitCompletedList": false,
+          "status": "REPEATING",
+          "entries": []
+        },
+        {
+          "name": "Honoured",
+          "isCustomList": true,
+          "isSplitCompletedList": false,
+          "status": null,
+          "entries": [
+            {
+              "id": 912001,
+              "userId": 210948,
+              "mediaId": 154587,
+              "status": "COMPLETED",
+              "score": 100,
+              "progress": 28,
+              "progressVolumes": null,
+              "repeat": 0,
+              "private": false,
+              "notes": null,
+              "hiddenFromStatusLists": true,
+              "customLists": [{ "name": "Honoured", "enabled": true }],
+              "startedAt": { "year": 2024, "month": 1, "day": 5 },
+              "completedAt": { "year": 2024, "month": 4, "day": 12 },
+              "updatedAt": 1762000000,
+              "createdAt": 1761000000,
+              "media": {
+                "id": 154587,
+                "type": "ANIME",
+                "episodes": 28,
+                "chapters": null,
+                "volumes": null,
+                "title": { "romaji": "Sousou no Frieren", "english": null },
+                "coverImage": {
+                  "large": "https://s4.anilist.co/frieren-honoured-l.png",
+                  "medium": "https://s4.anilist.co/frieren-honoured-m.png"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "Completed — Rewatch",
+          "isCustomList": false,
+          "isSplitCompletedList": true,
+          "status": "COMPLETED",
+          "entries": [
+            {
+              "id": 912021,
+              "userId": 210948,
+              "mediaId": 154587,
+              "status": "COMPLETED",
+              "score": 95,
+              "progress": 28,
+              "progressVolumes": null,
+              "repeat": 2,
+              "private": false,
+              "notes": "An all-timer",
+              "hiddenFromStatusLists": false,
+              "customLists": [{ "name": "All-time", "enabled": true }],
+              "startedAt": { "year": 2024, "month": 1, "day": 5 },
+              "completedAt": { "year": 2024, "month": 4, "day": 12 },
+              "updatedAt": 1762000000,
+              "createdAt": 1761000000,
+              "media": {
+                "id": 154587,
+                "type": "ANIME",
+                "episodes": 28,
+                "chapters": null,
+                "volumes": null,
+                "title": { "romaji": "Sousou no Frieren", "english": "Frieren: Beyond Journey's End" },
+                "coverImage": {
+                  "large": "https://s4.anilist.co/frieren-xl-l.png",
+                  "medium": "https://s4.anilist.co/frieren-xl-m.png"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

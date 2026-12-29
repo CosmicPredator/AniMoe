@@ -1,0 +1,77 @@
+{
+  "data": {
+    "Media": {
+      "id": 154587,
+      "type": "ANIME",
+      "format": "TV",
+      "status": "FINISHED",
+      "title": { "romaji": "Sousou no Frieren", "english": "Frieren: Beyond Journey's End", "native": "葬送のフリーレン", "userPreferred": "Sousou no Frieren" },
+      "coverImage": { "extraLarge": "https://s4.anilist.co/frieren-xl.png", "large": "https://s4.anilist.co/frieren-l.png", "medium": "https://s4.anilist.co/frieren-m.png", "color": "#7ba4ff" },
+      "bannerImage": "https://s4.anilist.co/frieren-banner.png",
+      "description": "<p>The journey continues.</p>",
+      "source": "MANGA",
+      "countryOfOrigin": "JP",
+      "isLicensed": true,
+      "averageScore": 92,
+      "meanScore": 90,
+      "popularity": 350000,
+      "favourites": 42000,
+      "genres": ["Adventure", "Fantasy"],
+      "tags": [
+        { "id": 1501, "name": "Elves", "description": "Features elves.", "category": "Cast", "rank": 80, "isGeneralSpoiler": false, "isMediaSpoiler": false, "isAdult": false },
+        { "id": 1502, "name": "Time Skip", "description": null, "category": "Plot", "rank": 55, "isGeneralSpoiler": true, "isMediaSpoiler": false, "isAdult": false }
+      ],
+      "season": "FALL",
+      "seasonYear": 2023,
+      "startDate": { "year": 2023, "month": 9, "day": 29 },
+      "endDate": { "year": 2024, "month": 3, "day": 22 },
+      "episodes": 28,
+      "duration": 24,
+      "isAdult": false,
+      "siteUrl": "https://anilist.co/anime/154587",
+      "relations": {
+        "edges": [
+          {
+            "relationType": "ADAPTATION",
+            "node": { "id": 30642, "type": "MANGA", "format": "MANGA", "status": "FINISHED", "title": { "romaji": "Sousou no Frieren (Manga)" }, "coverImage": { "medium": "https://s4.anilist.co/manga-m.png" }, "isAdult": false, "siteUrl": "https://anilist.co/manga/30642" }
+          },
+          {
+            "relationType": "SEQUEL",
+            "node": { "id": 177999, "type": "ANIME", "format": "TV", "status": "RELEASING", "title": { "romaji": "Frieren Season 2" }, "coverImage": {}, "isAdult": false, "siteUrl": "https://anilist.co/anime/177999" }
+          },
+          { "relationType": "FUTURE_RELATION", "node": { "id": 9, "type": "ANIME", "title": { "romaji": "Unknown relation" }, "coverImage": {}, "isAdult": false } }
+        ]
+      },
+      "characters": {
+        "edges": [
+          {
+            "role": "MAIN",
+            "node": { "id": 223101, "name": { "full": "Frieren", "native": "フリーレン", "userPreferred": "Frieren" }, "image": { "large": "https://s4.anilist.co/frieren-c-l.png", "medium": "https://s4.anilist.co/frieren-c-m.png" } },
+            "voiceActors": [
+              { "id": 114623, "name": { "full": "Kanehira Yamamoto", "native": "山本 兼平", "userPreferred": "Kanehira Yamamoto" }, "image": { "large": "https://s4.anilist.co/va-l.png", "medium": "https://s4.anilist.co/va-m.png" } }
+            ]
+          },
+          {
+            "role": "FUTURE_ROLE",
+            "node": { "id": 223102, "name": { "full": "Fern" }, "image": {} }
+          }
+        ]
+      },
+      "staff": {
+        "edges": [
+          {
+            "role": "Original Creator",
+            "node": { "id": 105533, "name": { "full": "Kanehito Yamada", "native": "山田 鐘人", "userPreferred": "Kanehito Yamada" }, "image": { "large": "https://s4.anilist.co/author-l.png", "medium": "https://s4.anilist.co/author-m.png" } }
+          }
+        ]
+      },
+      "studios": {
+        "edges": [
+          { "isMain": true, "node": { "id": 220, "name": "Madhouse" } },
+          { "isMain": false, "node": { "id": 138, "name": "Bones" } }
+        ]
+      },
+      "nextAiringEpisode": null
+    }
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "data": {
+    "Page": {
+      "pageInfo": { "total": 2, "perPage": 25, "currentPage": 2, "lastPage": 2, "hasNextPage": false },
+      "media": [
+        {
+          "id": 87216,
+          "type": "MANGA",
+          "format": "NOVEL",
+          "status": "FINISHED",
+          "title": { "romaji": "Frieren Novel", "english": null, "native": null, "userPreferred": null },
+          "coverImage": { "large": "https://s4.anilist.co/novel-l.png" },
+          "averageScore": 80,
+          "popularity": 5000,
+          "genres": ["Fantasy"],
+          "chapters": 4,
+          "volumes": 1,
+          "isAdult": false,
+          "siteUrl": "https://anilist.co/manga/87216",
+          "startDate": { "year": 2020, "month": 5, "day": 18 },
+          "endDate": { "year": 2020, "month": 6, "day": 18 }
+        }
+      ]
+    }
+  }
+}

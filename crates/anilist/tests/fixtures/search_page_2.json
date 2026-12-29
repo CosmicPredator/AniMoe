@@ -1,0 +1,19 @@
+{
+  "data": {
+    "Page": {
+      "pageInfo": { "total": 42, "perPage": 25, "currentPage": 2, "lastPage": 2, "hasNextPage": false },
+      "media": [
+        {
+          "id": 3,
+          "type": "ANIME",
+          "format": "SPECIAL",
+          "status": "NOT_YET_RELEASED",
+          "title": { "romaji": "Unreleased Special" },
+          "coverImage": {},
+          "isAdult": false,
+          "siteUrl": "https://anilist.co/anime/3"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "data": {
+    "Page": {
+      "pageInfo": { "total": 2, "perPage": 25, "currentPage": 1, "lastPage": 2, "hasNextPage": true },
+      "media": [
+        {
+          "id": 30642,
+          "type": "MANGA",
+          "format": "MANGA",
+          "status": "RELEASING",
+          "title": { "romaji": "Sousou no Frieren (Manga)", "english": "Frieren: Beyond Journey's End", "native": "葬送のフリーレン", "userPreferred": "Sousou no Frieren (Manga)" },
+          "coverImage": { "extraLarge": "https://s4.anilist.co/manga-xl.png", "large": "https://s4.anilist.co/manga-l.png", "medium": "https://s4.anilist.co/manga-m.png", "color": "#88ccaa" },
+          "bannerImage": null,
+          "averageScore": 87,
+          "meanScore": 86,
+          "popularity": 120000,
+          "favourites": 11000,
+          "genres": ["Adventure", "Fantasy"],
+          "season": null,
+          "seasonYear": null,
+          "chapters": 140,
+          "volumes": 13,
+          "isAdult": false,
+          "siteUrl": "https://anilist.co/manga/30642",
+          "startDate": { "year": 2020, "month": 4, "day": 28 },
+          "endDate": null
+        }
+      ]
+    }
+  }
+}

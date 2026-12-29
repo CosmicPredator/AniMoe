@@ -1,0 +1,75 @@
+{
+  "data": {
+    "Page": {
+      "pageInfo": { "total": 4, "perPage": 25, "currentPage": 1, "lastPage": 1, "hasNextPage": false },
+      "activities": [
+        {
+          "__typename": "TextActivity",
+          "id": 301001,
+          "userId": 210948,
+          "type": "TEXT",
+          "text": "Finished Frieren. What a journey.",
+          "createdAt": 1767225600,
+          "replyCount": 4,
+          "likeCount": 22,
+          "isLiked": true,
+          "isPinned": false,
+          "isLocked": false,
+          "isSubscribed": true,
+          "siteUrl": "https://anilist.co/activity/301001",
+          "user": { "id": 210948, "name": "FrierenFan", "avatar": { "large": "https://s4.anilist.co/avatar-l.png", "medium": "https://s4.anilist.co/avatar-m.png" } }
+        },
+        {
+          "__typename": "ListActivity",
+          "id": 301002,
+          "userId": 210948,
+          "type": "ANIME_LIST",
+          "status": "watched episode",
+          "progress": "12 of 28",
+          "createdAt": 1767140000,
+          "replyCount": 0,
+          "likeCount": 3,
+          "isLiked": false,
+          "isPinned": true,
+          "isLocked": false,
+          "isSubscribed": false,
+          "siteUrl": "https://anilist.co/activity/301002",
+          "user": { "id": 210948, "name": "FrierenFan", "avatar": { "large": null, "medium": "https://s4.anilist.co/avatar-m.png" } },
+          "media": {
+            "id": 154587,
+            "type": "ANIME",
+            "format": "TV",
+            "status": "FINISHED",
+            "title": { "romaji": "Sousou no Frieren" },
+            "coverImage": { "medium": "https://s4.anilist.co/frieren-m.png" },
+            "isAdult": false,
+            "siteUrl": "https://anilist.co/anime/154587"
+          }
+        },
+        {
+          "__typename": "MessageActivity",
+          "id": 301003,
+          "recipientId": 8888,
+          "messengerId": 210948,
+          "type": "MESSAGE",
+          "message": "Trade friend codes?",
+          "isPrivate": true,
+          "createdAt": 1767000000,
+          "replyCount": 1,
+          "likeCount": 0,
+          "isLiked": false,
+          "isPinned": false,
+          "isLocked": false,
+          "isSubscribed": false,
+          "siteUrl": "https://anilist.co/activity/301003",
+          "messenger": { "id": 210948, "name": "FrierenFan", "avatar": {} },
+          "recipient": { "id": 8888, "name": "OtherUser", "avatar": {} }
+        },
+        {
+          "__typename": "FutureActivityType",
+          "id": 301004
+        }
+      ]
+    }
+  }
+}

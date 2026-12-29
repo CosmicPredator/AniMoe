@@ -1,0 +1,313 @@
+{
+  "data": {
+    "Media": {
+      "id": 154587,
+      "type": "ANIME",
+      "format": "TV",
+      "status": "RELEASING",
+      "title": {
+        "romaji": "The Faraway Journey",
+        "english": "A Journey Beyond the Horizon",
+        "native": "遥かなる旅路",
+        "userPreferred": "The Faraway Journey"
+      },
+      "coverImage": {
+        "extraLarge": "https://s4.anilist.co/fixtures/faraway-cover-xl.png",
+        "large": "https://s4.anilist.co/fixtures/faraway-cover-l.png",
+        "medium": "https://s4.anilist.co/fixtures/faraway-cover-m.png",
+        "color": "#92A9D9"
+      },
+      "bannerImage": "https://s4.anilist.co/fixtures/faraway-banner.png",
+      "description": "A quiet cartographer sets out to map the <b>edge of the world</b> — and finds the road remembers everyone who walked it before.<br><br>Twenty-four episodes of slow travel, loud storms and the letters people leave behind. &amp; a few ghosts besides.",
+      "source": "MANGA",
+      "countryOfOrigin": "JP",
+      "isLicensed": true,
+      "averageScore": 92,
+      "meanScore": 89,
+      "popularity": 128430,
+      "favourites": 14210,
+      "genres": ["Adventure", "Fantasy", "Drama"],
+      "season": "FALL",
+      "seasonYear": 2026,
+      "startDate": { "year": 2026, "month": 10, "day": 2 },
+      "endDate": null,
+      "episodes": 24,
+      "chapters": null,
+      "volumes": null,
+      "duration": 24,
+      "isAdult": false,
+      "siteUrl": "https://anilist.co/anime/154587",
+      "tags": [
+        {
+          "id": 1501,
+          "name": "Adventure",
+          "description": null,
+          "category": "Theme",
+          "rank": 92,
+          "isGeneralSpoiler": false,
+          "isMediaSpoiler": false,
+          "isAdult": false
+        },
+        {
+          "id": 1502,
+          "name": "Travel",
+          "description": null,
+          "category": "Theme",
+          "rank": 78,
+          "isGeneralSpoiler": false,
+          "isMediaSpoiler": false,
+          "isAdult": false
+        },
+        {
+          "id": 1503,
+          "name": "Time Skip",
+          "description": null,
+          "category": "Plot Technique",
+          "rank": 55,
+          "isGeneralSpoiler": true,
+          "isMediaSpoiler": false,
+          "isAdult": false
+        },
+        {
+          "id": 1504,
+          "name": "Ecchi",
+          "description": null,
+          "category": "Theme",
+          "rank": 22,
+          "isGeneralSpoiler": false,
+          "isMediaSpoiler": false,
+          "isAdult": true
+        }
+      ],
+      "relations": {
+        "edges": [
+          {
+            "relationType": "ADAPTATION",
+            "node": {
+              "id": 30642,
+              "type": "MANGA",
+              "format": "MANGA",
+              "status": "FINISHED",
+              "title": { "romaji": "The Faraway Journey (Manga)" },
+              "coverImage": { "large": "https://s4.anilist.co/fixtures/faraway-manga.png" },
+              "averageScore": 87,
+              "popularity": 54200,
+              "genres": ["Adventure"],
+              "episodes": null,
+              "chapters": 68,
+              "volumes": 9,
+              "duration": null,
+              "isAdult": false,
+              "siteUrl": "https://anilist.co/manga/30642"
+            }
+          },
+          {
+            "relationType": "SEQUEL",
+            "node": {
+              "id": 154588,
+              "type": "ANIME",
+              "format": "TV",
+              "status": "NOT_YET_RELEASED",
+              "title": { "romaji": "The Faraway Journey: Second Map" },
+              "coverImage": { "large": "https://s4.anilist.co/fixtures/faraway-sequel.png" },
+              "averageScore": null,
+              "popularity": 4100,
+              "genres": ["Adventure"],
+              "episodes": null,
+              "duration": 24,
+              "isAdult": false,
+              "siteUrl": "https://anilist.co/anime/154588"
+            }
+          },
+          {
+            "relationType": "SIDE_STORY",
+            "node": {
+              "id": 99871,
+              "type": "ANIME",
+              "format": "OVA",
+              "status": "FINISHED",
+              "title": { "romaji": "The Faraway Journey: Letters Home" },
+              "coverImage": { "large": "https://s4.anilist.co/fixtures/faraway-ova.png" },
+              "averageScore": 74,
+              "popularity": 8300,
+              "genres": ["Drama"],
+              "episodes": 2,
+              "duration": 28,
+              "isAdult": false,
+              "siteUrl": "https://anilist.co/anime/99871"
+            }
+          }
+        ]
+      },
+      "characters": {
+        "edges": [
+          {
+            "role": "MAIN",
+            "node": {
+              "id": 9001,
+              "name": { "full": "Sana Elric", "native": null, "userPreferred": null },
+              "image": { "large": "https://s4.anilist.co/fixtures/sana.png", "medium": null }
+            },
+            "voiceActors": [
+              {
+                "id": 7001,
+                "name": { "full": "Marie Itou" },
+                "image": { "large": "https://s4.anilist.co/fixtures/marie.png" }
+              }
+            ],
+            "englishVoiceActors": [
+              {
+                "id": 7101,
+                "name": { "full": "Sarah Mildway" },
+                "image": { "large": "https://s4.anilist.co/fixtures/sarah.png" }
+              }
+            ]
+          },
+          {
+            "role": "MAIN",
+            "node": {
+              "id": 9002,
+              "name": { "full": "Kai Wandering" },
+              "image": { "large": "https://s4.anilist.co/fixtures/kai.png" }
+            },
+            "voiceActors": [
+              {
+                "id": 7002,
+                "name": { "full": "Ren Sakaguchi" },
+                "image": { "large": "https://s4.anilist.co/fixtures/ren.png" }
+              }
+            ],
+            "englishVoiceActors": [
+              {
+                "id": 7102,
+                "name": { "full": "Bert Atkins" },
+                "image": { "large": "https://s4.anilist.co/fixtures/bert.png" }
+              }
+            ]
+          },
+          {
+            "role": "SUPPORTING",
+            "node": {
+              "id": 9003,
+              "name": { "full": "Olda the Ferrywoman" },
+              "image": { "large": "https://s4.anilist.co/fixtures/olda.png" }
+            },
+            "voiceActors": [],
+            "englishVoiceActors": []
+          },
+          {
+            "role": "BACKGROUND",
+            "node": {
+              "id": 9004,
+              "name": { "full": "Village Elder" },
+              "image": { "large": "https://s4.anilist.co/fixtures/elder.png" }
+            },
+            "voiceActors": [],
+            "englishVoiceActors": []
+          }
+        ]
+      },
+      "staff": {
+        "edges": [
+          {
+            "role": "Original Creator",
+            "node": {
+              "id": 8001,
+              "name": { "full": "Kane Yamada" },
+              "image": { "large": "https://s4.anilist.co/fixtures/kane.png" }
+            }
+          },
+          {
+            "role": "Director",
+            "node": {
+              "id": 8002,
+              "name": { "full": "Noa Kirishima" },
+              "image": { "large": "https://s4.anilist.co/fixtures/noa.png" }
+            }
+          },
+          {
+            "role": "Music",
+            "node": {
+              "id": 8003,
+              "name": { "full": "Yume Ozaki" },
+              "image": { "large": "https://s4.anilist.co/fixtures/yume.png" }
+            }
+          }
+        ]
+      },
+      "studios": {
+        "edges": [
+          { "isMain": true, "node": { "id": 10, "name": "Studio Aurora" } },
+          { "isMain": false, "node": { "id": 11, "name": "Frontier Works" } },
+          { "isMain": false, "node": { "id": 12, "name": "Lantis" } }
+        ]
+      },
+      "nextAiringEpisode": {
+        "id": 101,
+        "airingAt": 1798000000,
+        "timeUntilAiring": 190000,
+        "episode": 12,
+        "mediaId": 154587
+      },
+      "synonyms": ["Faraway Journey", "Tabi wa Tsuzuku", "TFJ"],
+      "reviews": {
+        "nodes": [
+          {
+            "id": 501,
+            "summary": "The best travel anime in years",
+            "body": "This show understands what makes journeys worth telling. Every episode gives the map one more colour, and the map is the story.<br><br>The storms are the loudest thing in it, and the quietest scenes stay with you longer. &amp; the letters home read like the creator meant every one of them.",
+            "score": 95,
+            "user": { "id": 3001, "name": "WandererJane", "avatar": { "large": "https://s4.anilist.co/fixtures/jane.png" } },
+            "createdAt": 1797500000,
+            "siteUrl": "https://anilist.co/review/501"
+          },
+          {
+            "id": 502,
+            "summary": "Slow, patient, and worth it",
+            "body": "Four episodes in and nothing has exploded yet — that is the whole point. The pacing is deliberate, the landscape does the talking, and Sana's maps grow into a second protagonist.<br><br>If you need action every week this will test you. If you liked long-walk stories, it is a gift. The second half earns every minute the first half spends setting up.",
+            "score": 82,
+            "user": { "id": 3002, "name": "QuietStorm", "avatar": { "large": "https://s4.anilist.co/fixtures/storm.png" } },
+            "createdAt": 1796000000,
+            "siteUrl": "https://anilist.co/review/502"
+          },
+          {
+            "id": 503,
+            "summary": "Long, Spoiler-Heavy Deep Dive",
+            "body": "Episode 7 changes everything about the road's memory — the reveal that the letters rewrite themselves is the twist of the season, and it re-frames Sana's whole journey from the pilot onward.<br><br>From there the show becomes a different animal: a mystery about the people who walked before, told backwards through the maps. The finale's choice between the living map and the remembered one lands because the show spent ten episodes teaching you both their worth.<br><br>The last five minutes put Sana's own letter in the same drawer as everyone else's, which is the ending the road always promised.<br><br>And it is the single best cut of the year.",
+            "score": 88,
+            "user": { "id": 3003, "name": "MapReader", "avatar": { "large": "https://s4.anilist.co/fixtures/map.png" } },
+            "createdAt": 1795000000,
+            "siteUrl": "https://anilist.co/review/503"
+          }
+        ]
+      },
+      "stats": {
+        "scoreDistribution": [
+          { "score": 10, "amount": 120 },
+          { "score": 20, "amount": 90 },
+          { "score": 30, "amount": 210 },
+          { "score": 40, "amount": 640 },
+          { "score": 50, "amount": 1810 },
+          { "score": 60, "amount": 5400 },
+          { "score": 70, "amount": 18300 },
+          { "score": 80, "amount": 44100 },
+          { "score": 90, "amount": 41800 },
+          { "score": 100, "amount": 5960 }
+        ],
+        "statusDistribution": [
+          { "status": "CURRENT", "amount": 52300 },
+          { "status": "PLANNING", "amount": 41200 },
+          { "status": "COMPLETED", "amount": 28600 },
+          { "status": "PAUSED", "amount": 4300 },
+          { "status": "DROPPED", "amount": 2030 }
+        ]
+      },
+      "trailer": { "id": "dQw4w9WgXcQ", "site": "youtube" },
+      "externalLinks": [
+        { "id": 1, "site": "Crunchyroll", "url": "https://crunchyroll.com/series/faraway-journey" },
+        { "id": 2, "site": "Official Site", "url": "https://faraway-journey.jp" },
+        { "id": 3, "site": "Hulu", "url": "https://hulu.com/series/faraway-journey" }
+      ]
+    }
+  }
+}

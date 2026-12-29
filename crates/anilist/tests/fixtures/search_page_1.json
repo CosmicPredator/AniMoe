@@ -1,0 +1,44 @@
+{
+  "data": {
+    "Page": {
+      "pageInfo": { "total": 42, "perPage": 25, "currentPage": 1, "lastPage": 2, "hasNextPage": true },
+      "media": [
+        {
+          "id": 1,
+          "type": "ANIME",
+          "format": "TV",
+          "status": "FINISHED",
+          "title": { "romaji": "Frieren", "english": "Frieren: Beyond Journey's End", "native": "葬送のフリーレン", "userPreferred": "Sousou no Frieren" },
+          "coverImage": { "extraLarge": "https://s4.anilist.co/frieren-xl.png", "large": "https://s4.anilist.co/frieren-l.png", "medium": "https://s4.anilist.co/frieren-m.png", "color": "#7ba4ff" },
+          "bannerImage": "https://s4.anilist.co/frieren-banner.png",
+          "averageScore": 92,
+          "meanScore": 90,
+          "popularity": 350000,
+          "favourites": 42000,
+          "genres": ["Adventure", "Fantasy"],
+          "season": "FALL",
+          "seasonYear": 2023,
+          "episodes": 28,
+          "duration": 24,
+          "isAdult": false,
+          "siteUrl": "https://anilist.co/anime/154587",
+          "startDate": { "year": 2023, "month": 9, "day": 29 },
+          "endDate": { "year": 2024, "month": 3, "day": 22 }
+        },
+        {
+          "id": 2,
+          "type": "ANIME",
+          "format": "MOVIE",
+          "status": "FINISHED",
+          "title": { "romaji": "Kimi no Na wa" },
+          "coverImage": { "large": "https://s4.anilist.co/kn-l.png" },
+          "popularity": 900000,
+          "genres": ["Drama", "Romance"],
+          "episodes": 1,
+          "isAdult": false,
+          "siteUrl": "https://anilist.co/anime/21519"
+        }
+      ]
+    }
+  }
+}

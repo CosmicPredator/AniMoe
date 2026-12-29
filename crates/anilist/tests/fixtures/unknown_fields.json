@@ -1,0 +1,22 @@
+{
+  "data": {
+    "Page": {
+      "pageInfo": { "total": 1, "perPage": 25, "currentPage": 1, "lastPage": 1, "hasNextPage": false },
+      "media": [
+        {
+          "id": 777,
+          "type": "FUTURE_TYPE",
+          "format": "FUTURE_FORMAT",
+          "status": "FUTURE_STATUS",
+          "season": "FUTURE_SEASON",
+          "source": "FUTURE_SOURCE",
+          "title": { "romaji": "From the future" },
+          "coverImage": {},
+          "someNewField": { "nested": true },
+          "isAdult": false,
+          "siteUrl": "https://anilist.co/anime/777"
+        }
+      ]
+    }
+  }
+}

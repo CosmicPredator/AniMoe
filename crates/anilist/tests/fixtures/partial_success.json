@@ -1,0 +1,17 @@
+{
+  "data": {
+    "Media": {
+      "id": 154587,
+      "type": "ANIME",
+      "format": "TV",
+      "status": "FINISHED",
+      "title": { "romaji": "Sousou no Frieren" },
+      "coverImage": { "medium": "https://s4.anilist.co/frieren-m.png" },
+      "isAdult": false,
+      "siteUrl": "https://anilist.co/anime/154587"
+    }
+  },
+  "errors": [
+    { "message": "characters connection failed to resolve", "status": 500 }
+  ]
+}

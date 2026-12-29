@@ -1,0 +1,46 @@
+{
+  "data": {
+    "Media": {
+      "id": 30642,
+      "type": "MANGA",
+      "format": "MANGA",
+      "status": "RELEASING",
+      "title": { "romaji": "Sousou no Frieren (Manga)", "english": "Frieren: Beyond Journey's End", "native": "葬送のフリーレン", "userPreferred": "Sousou no Frieren (Manga)" },
+      "coverImage": { "extraLarge": "https://s4.anilist.co/manga-xl.png", "large": "https://s4.anilist.co/manga-l.png", "medium": "https://s4.anilist.co/manga-m.png", "color": "#88ccaa" },
+      "bannerImage": null,
+      "description": "<p>The manga.</p>",
+      "source": "ORIGINAL",
+      "countryOfOrigin": "JP",
+      "averageScore": 87,
+      "meanScore": 86,
+      "popularity": 120000,
+      "favourites": 11000,
+      "genres": ["Adventure", "Fantasy"],
+      "tags": [],
+      "season": null,
+      "seasonYear": null,
+      "startDate": { "year": 2020, "month": 4, "day": 28 },
+      "endDate": null,
+      "chapters": 140,
+      "volumes": 13,
+      "isAdult": false,
+      "siteUrl": "https://anilist.co/manga/30642",
+      "relations": {
+        "edges": [
+          {
+            "relationType": "ADAPTATION",
+            "node": { "id": 154587, "type": "ANIME", "format": "TV", "status": "FINISHED", "title": { "romaji": "Sousou no Frieren" }, "coverImage": { "medium": "https://s4.anilist.co/frieren-m.png" }, "isAdult": false, "siteUrl": "https://anilist.co/anime/154587" }
+          }
+        ]
+      },
+      "characters": { "edges": [] },
+      "staff": {
+        "edges": [
+          { "role": "Story & Art", "node": { "id": 105533, "name": { "full": "Kanehito Yamada" }, "image": {} } }
+        ]
+      },
+      "studios": { "edges": [] },
+      "nextAiringEpisode": null
+    }
+  }
+}

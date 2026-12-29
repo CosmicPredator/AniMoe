@@ -1,0 +1,14 @@
+{
+  "data": null,
+  "errors": [
+    {
+      "message": "Variable '$score' has invalid value",
+      "status": 400,
+      "locations": [{ "line": 3, "column": 5 }],
+      "validation": {
+        "id": ["must be an integer", "is required"],
+        "score": "must be between 0 and 100"
+      }
+    }
+  ]
+}

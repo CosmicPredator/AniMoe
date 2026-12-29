@@ -1,0 +1,44 @@
+{
+  "data": {
+    "Page": {
+      "pageInfo": { "total": 3, "perPage": 25, "currentPage": 1, "lastPage": 1, "hasNextPage": false },
+      "notifications": [
+        {
+          "__typename": "AiringNotification",
+          "id": 7000000000001,
+          "type": "AIRING",
+          "createdAt": 1767225600,
+          "contexts": ["Episode 13 aired"]
+        },
+        {
+          "__typename": "ActivityReplyNotification",
+          "id": 42,
+          "type": "ACTIVITY_REPLY",
+          "createdAt": 1767220000,
+          "context": "FrierenFan replied to your activity."
+        },
+        {
+          "__typename": "FollowingNotification",
+          "id": 43,
+          "type": "FOLLOWING",
+          "createdAt": null,
+          "context": "NewFollower followed you."
+        },
+        {
+          "__typename": "MediaDataChangeNotification",
+          "id": 44,
+          "type": "MEDIA_DATA_CHANGE",
+          "createdAt": 1767100000,
+          "contexts": ["Episode count changed", "Title changed"]
+        },
+        {
+          "__typename": "FutureNotification",
+          "id": 45,
+          "type": "FUTURE_TYPE",
+          "createdAt": 1767000000,
+          "context": "Something new."
+        }
+      ]
+    }
+  }
+}

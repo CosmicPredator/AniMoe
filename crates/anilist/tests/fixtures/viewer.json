@@ -1,0 +1,73 @@
+{
+  "data": {
+    "Viewer": {
+      "id": 210948,
+      "name": "FrierenFan",
+      "about": "I post about elves.",
+      "bannerImage": "https://s4.anilist.co/user-banner.png",
+      "siteUrl": "https://anilist.co/user/FrierenFan",
+      "unreadNotificationCount": 7,
+      "avatar": { "large": "https://s4.anilist.co/avatar-l.png", "medium": "https://s4.anilist.co/avatar-m.png" },
+      "options": {
+        "titleLanguage": "ENGLISH",
+        "displayAdultContent": false,
+        "airingNotifications": true,
+        "profileColor": "blue",
+        "staffNameLanguage": "NATIVE",
+        "restrictMessagesToFollowing": false
+      },
+      "mediaListOptions": {
+        "scoreFormat": "POINT_100",
+        "rowOrder": "score desc",
+        "animeList": {
+          "customLists": ["Rewatch", "Honoured"],
+          "advancedScoring": [],
+          "advancedScoringEnabled": false,
+          "sectionOrder": ["Watching", "Completed"],
+          "splitCompletedSectionByFormat": false
+        },
+        "mangaList": {
+          "customLists": ["Read later"],
+          "advancedScoring": [],
+          "advancedScoringEnabled": false,
+          "sectionOrder": ["Reading"],
+          "splitCompletedSectionByFormat": true
+        }
+      },
+      "statistics": {
+        "anime": { "count": 812, "meanScore": 78.3, "standardDeviation": 14.2, "minutesWatched": 38200, "episodesWatched": 1430, "chaptersRead": 0, "volumesRead": 0 },
+        "manga": { "count": 96, "meanScore": 82.1, "standardDeviation": 9.9, "minutesWatched": 0, "episodesWatched": 0, "chaptersRead": 5400, "volumesRead": 340 }
+      },
+      "favourites": {
+        "anime": {
+          "nodes": [
+            {
+              "id": 154587,
+              "type": "ANIME",
+              "format": "TV",
+              "status": "FINISHED",
+              "title": { "romaji": "Sousou no Frieren" },
+              "coverImage": { "medium": "https://s4.anilist.co/frieren-m.png" },
+              "isAdult": false,
+              "siteUrl": "https://anilist.co/anime/154587"
+            }
+          ]
+        },
+        "manga": {
+          "nodes": [
+            {
+              "id": 30642,
+              "type": "MANGA",
+              "format": "MANGA",
+              "status": "RELEASING",
+              "title": { "romaji": "Berserk of Gluttony" },
+              "coverImage": { "medium": "https://s4.anilist.co/bog-m.png" },
+              "isAdult": false,
+              "siteUrl": "https://anilist.co/manga/30642"
+            }
+          ]
+        }
+      }
+    }
+  }
+}

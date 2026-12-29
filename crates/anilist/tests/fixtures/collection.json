@@ -1,0 +1,130 @@
+{
+  "data": {
+    "MediaListCollection": {
+      "hasNextChunk": false,
+      "lists": [
+        {
+          "name": "Watching",
+          "isCustomList": false,
+          "isSplitCompletedList": false,
+          "status": "CURRENT",
+          "entries": [
+            {
+              "id": 910001,
+              "userId": 210948,
+              "mediaId": 154587,
+              "status": "CURRENT",
+              "score": 95,
+              "progress": 12,
+              "progressVolumes": null,
+              "repeat": 0,
+              "private": false,
+              "notes": "S1 rewatch",
+              "hiddenFromStatusLists": false,
+              "customLists": [{ "name": "Rewatch", "enabled": true }, { "name": "Honoured", "enabled": false }],
+              "startedAt": { "year": 2026, "month": 1, "day": 2 },
+              "completedAt": null,
+              "updatedAt": 1767225600,
+              "createdAt": 1767220000,
+              "media": { "id": 154587, "type": "ANIME", "episodes": 28, "title": { "romaji": "Sousou no Frieren" }, "coverImage": { "medium": "https://s4.anilist.co/frieren-m.png" } }
+            },
+            {
+              "id": 910002,
+              "userId": 210948,
+              "mediaId": 21,
+              "status": "CURRENT",
+              "score": null,
+              "progress": 3,
+              "progressVolumes": null,
+              "repeat": 1,
+              "private": true,
+              "notes": null,
+              "hiddenFromStatusLists": true,
+              "customLists": [],
+              "startedAt": { "year": 2026, "month": 0, "day": 0 },
+              "completedAt": null,
+              "updatedAt": 1767000000,
+              "createdAt": 1766900000,
+              "media": { "id": 21, "type": "ANIME", "title": { "romaji": "One Piece" }, "coverImage": {} }
+            }
+          ]
+        },
+        {
+          "name": "Completed",
+          "isCustomList": false,
+          "isSplitCompletedList": false,
+          "status": "COMPLETED",
+          "entries": [
+            {
+              "id": 910003,
+              "userId": 210948,
+              "mediaId": 30642,
+              "status": "COMPLETED",
+              "score": 0,
+              "progress": 140,
+              "progressVolumes": 13,
+              "repeat": 0,
+              "private": false,
+              "notes": "Great",
+              "hiddenFromStatusLists": false,
+              "customLists": [{ "name": "All-time", "enabled": true }],
+              "startedAt": { "year": 2025, "month": 7, "day": 1 },
+              "completedAt": { "year": 2025, "month": 12, "day": 24 },
+              "updatedAt": 1766500000,
+              "createdAt": 1765000000,
+              "media": { "id": 30642, "type": "MANGA", "chapters": 145, "volumes": 13, "title": { "romaji": "Sousou no Frieren (Manga)" }, "coverImage": { "medium": "https://s4.anilist.co/manga-m.png" } }
+            }
+          ]
+        },
+        {
+          "name": "Honoured",
+          "isCustomList": true,
+          "isSplitCompletedList": false,
+          "status": null,
+          "entries": [
+            {
+              "id": 910004,
+              "userId": 210948,
+              "mediaId": 154587,
+              "status": "COMPLETED",
+              "score": 100,
+              "progress": 28,
+              "progressVolumes": null,
+              "repeat": 0,
+              "private": false,
+              "notes": null,
+              "hiddenFromStatusLists": true,
+              "customLists": [{ "name": "Honoured", "enabled": true }],
+              "startedAt": { "year": 2024, "month": 1, "day": 5 },
+              "completedAt": { "year": 2024, "month": 4, "day": 12 },
+              "updatedAt": 1762000000,
+              "createdAt": 1761000000,
+              "media": { "id": 154587, "type": "ANIME", "title": { "romaji": "Sousou no Frieren" }, "coverImage": { "extraLarge": "https://s4.anilist.co/frieren-xl.png", "large": "https://s4.anilist.co/frieren-l.png" } }
+            }
+          ]
+        },
+        {
+          "name": "Legacy map shape",
+          "isCustomList": true,
+          "isSplitCompletedList": false,
+          "status": null,
+          "entries": [
+            {
+              "id": 910005,
+              "userId": 210948,
+              "mediaId": 9999,
+              "status": "PLANNING",
+              "score": null,
+              "progress": 0,
+              "repeat": 0,
+              "private": false,
+              "hiddenFromStatusLists": false,
+              "customLists": { "Read later": true },
+              "media": { "id": 9999, "type": "MANGA" }
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

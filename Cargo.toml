@@ -1,0 +1,144 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+# GPL-3.0-or-later keeps the licence compatible with Sonora, whose design
+# system and architectural patterns this project is based on.
+license = "GPL-3.0-or-later"
+publish = false
+
+[workspace.dependencies]
+# GPUI: the sonorahq fork at the one revision Sonora pins. Move gpui and gpui_platform together.
+gpui = { git = "https://github.com/sonorahq/gpui", rev = "863918372b0be02a0034968acaaf3ae2c1238dd0" }
+gpui_platform = { git = "https://github.com/sonorahq/gpui", rev = "863918372b0be02a0034968acaaf3ae2c1238dd0", features = [
+    "font-kit",
+    "wayland",
+    "x11",
+] }
+
+anilist = { path = "crates/anilist" }
+embed = { path = "crates/embed" }
+icons = { path = "crates/icons" }
+input = { path = "crates/input" }
+router = { path = "crates/router" }
+state = { path = "crates/state" }
+storage = { path = "crates/storage" }
+ui = { path = "crates/ui" }
+views = { path = "crates/views" }
+
+anyhow = "1.0"
+async-trait = "0.1.92"
+ashpd = { version = "0.13", default-features = false, features = ["async-io", "settings"] }
+base64 = "0.23"
+bytes = "1"
+dirs = "7"
+futures = "0.3"
+getrandom = "0.4.4"
+keyring = { version = "3.6.3", default-features = false, features = [
+    "apple-native",
+    "windows-native",
+    "async-secret-service",
+    "tokio",
+    "crypto-rust",
+] }
+log = "0.4"
+open = "5.4"
+reqwest = { version = "0.13.5", default-features = false, features = [
+    "rustls-no-provider",
+    "http2",
+    "json",
+    "gzip",
+    "brotli",
+    "deflate",
+    "charset",
+    "system-proxy",
+] }
+rusqlite = { version = "0.44.0", features = ["bundled"] }
+rustls = { version = "0.23.49", default-features = false, features = [
+    "ring",
+    "std",
+    "tls12",
+] }
+serde = { version = "1.0", features = ["derive", "rc"] }
+serde_json = { version = "1.0", features = ["raw_value"] }
+sha2 = "0.10"
+socket2 = "0.6"
+tempfile = "3.27.0"
+thiserror = "2.0.24"
+tokio = { version = "1.55.0", features = [
+    "rt-multi-thread",
+    "macros",
+    "net",
+    "io-util",
+    "time",
+    "sync",
+] }
+tracing = "0.1.45"
+tracing-log = "0.2.0"
+tracing-subscriber = { version = "0.3.24", features = [
+    "env-filter",
+    "fmt",
+    "registry",
+    "std",
+] }
+unicode-bidi = "0.3"
+unicode-segmentation = "1.13"
+url = "2.5.9"
+zeroize = { version = "1.9.2", features = ["derive"] }
+# Windows: SystemParametersInfoW for the reduce-motion probe (motion.rs).
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
+# macOS: NSWorkspace.accessibilityDisplayShouldReduceMotion (motion.rs). Full feature list as Sonora's.
+objc2-app-kit = { version = "0.3", default-features = false, features = [
+    "std", "NSApplication", "NSWorkspace", "NSResponder", "NSAccessibility",
+] }
+image = { version = "0.25", default-features = false, features = ["png"] }
+# The Linux system tray: one StatusNotifierItem served over the session bus
+# by ksni, the same crate and pin Sonora's tray uses. ksni's own watcher
+# handshake answers "is there a tray host" at spawn, so no separate bus
+# client is needed.
+ksni = { version = "0.3", default-features = false, features = [
+    "async-io",
+    "blocking",
+] }
+
+[workspace.lints.clippy]
+redundant_clone = "warn"
+needless_collect = "warn"
+dbg_macro = "warn"
+empty_drop = "warn"
+cloned_instead_of_copied = "warn"
+flat_map_option = "warn"
+inefficient_to_string = "warn"
+set_contains_or_insert = "warn"
+branches_sharing_code = "warn"
+collection_is_never_read = "warn"
+large_stack_frames = "warn"
+or_fun_call = "warn"
+large_types_passed_by_value = "warn"
+unwrap_used = "warn"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "debuginfo"
+
+[profile.dev]
+split-debuginfo = "unpacked"
+# File and line numbers for backtraces and profilers, without the types and variables a debugger
+# shows. Full debug info made compiling the workspace crates take 30% more CPU time.
+debug = "line-tables-only"
+
+[profile.dev.package.ui]
+debug = false
+opt-level = 2
+
+[profile.dev.package.views]
+debug = false
+opt-level = 2
+
+[profile.dev.package."*"]
+debug = false
+opt-level = 2

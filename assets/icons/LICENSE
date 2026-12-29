@@ -1,0 +1,13 @@
+Icon assets for AniMoe
+===============================
+
+lucide/
+  The Lucide icon set, ISC licence. Copyright (c) 2026 Lucide Icons and
+  Contributors — see lucide/LICENSE for the full text.
+  https://lucide.dev
+
+common/
+  Window control glyphs (window-close, window-minimize, window-maximize,
+  window-restore) and the autoscroll mouse glyph (scroll), written for
+  AniMoe. These files are original to this project and carry the
+  project licence.

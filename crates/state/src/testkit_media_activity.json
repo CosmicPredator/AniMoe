@@ -1,0 +1,63 @@
+{
+  "data": {
+    "Page": {
+      "pageInfo": { "total": 3, "perPage": 10, "currentPage": 1, "lastPage": 1, "hasNextPage": false },
+      "activities": [
+        {
+          "__typename": "ListActivity",
+          "id": 4101,
+          "userId": 3001,
+          "type": "ANIME_LIST",
+          "status": "watched episode 11",
+          "progress": "11 / 24",
+          "createdAt": 1797900000,
+          "replyCount": 2,
+          "likeCount": 7,
+          "isLiked": false,
+          "isPinned": false,
+          "isLocked": false,
+          "isSubscribed": false,
+          "siteUrl": "https://anilist.co/activity/4101",
+          "user": { "id": 3001, "name": "WandererJane", "avatar": { "large": "https://s4.anilist.co/fixtures/jane.png", "medium": null } },
+          "media": { "id": 154587, "type": "ANIME" }
+        },
+        {
+          "__typename": "ListActivity",
+          "id": 4102,
+          "userId": 3002,
+          "type": "ANIME_LIST",
+          "status": "completed",
+          "progress": "24 / 24",
+          "createdAt": 1797200000,
+          "replyCount": 0,
+          "likeCount": 3,
+          "isLiked": false,
+          "isPinned": false,
+          "isLocked": false,
+          "isSubscribed": false,
+          "siteUrl": "https://anilist.co/activity/4102",
+          "user": { "id": 3002, "name": "QuietStorm", "avatar": { "large": "https://s4.anilist.co/fixtures/storm.png", "medium": null } },
+          "media": { "id": 154587, "type": "ANIME" }
+        },
+        {
+          "__typename": "ListActivity",
+          "id": 4103,
+          "userId": 3003,
+          "type": "ANIME_LIST",
+          "status": "plans to watch",
+          "progress": null,
+          "createdAt": 1796500000,
+          "replyCount": 1,
+          "likeCount": 0,
+          "isLiked": false,
+          "isPinned": false,
+          "isLocked": false,
+          "isSubscribed": false,
+          "siteUrl": "https://anilist.co/activity/4103",
+          "user": { "id": 3003, "name": "MapReader", "avatar": { "large": "https://s4.anilist.co/fixtures/map.png", "medium": null } },
+          "media": { "id": 154587, "type": "ANIME" }
+        }
+      ]
+    }
+  }
+}

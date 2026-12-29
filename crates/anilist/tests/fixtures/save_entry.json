@@ -1,0 +1,23 @@
+{
+  "data": {
+    "SaveMediaListEntry": {
+      "id": 910006,
+      "userId": 210948,
+      "mediaId": 154587,
+      "status": "PLANNING",
+      "score": null,
+      "progress": 0,
+      "progressVolumes": null,
+      "repeat": 0,
+      "private": false,
+      "notes": "Start this weekend",
+      "hiddenFromStatusLists": false,
+      "customLists": [{ "name": "Rewatch", "enabled": true }],
+      "startedAt": { "year": 2026, "month": 12, "day": 25 },
+      "completedAt": null,
+      "updatedAt": 1767500000,
+      "createdAt": 1767500000,
+      "media": { "id": 154587, "type": "ANIME" }
+    }
+  }
+}

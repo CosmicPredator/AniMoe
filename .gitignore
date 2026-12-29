@@ -1,0 +1,18 @@
+# Build output
+/target
+/result
+
+# Local AniList OAuth credentials — never commit
+crates/app/src/credential.rs
+
+# Local editor and tooling state
+/.idea
+/.claude
+/.direnv
+__pycache__/
+/screenshots
+
+# Logs and OS clutter
+*.log
+.DS_Store
+Thumbs.db
