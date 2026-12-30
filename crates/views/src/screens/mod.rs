@@ -1,3 +1,4 @@
+pub(crate) mod character;
 pub(crate) mod explore;
 pub(crate) mod home;
 pub(crate) mod library;
@@ -10,3 +11,4 @@ pub(crate) mod search;
 pub(crate) mod settings;
 pub(crate) mod showcase;
 pub(crate) mod sign_in;
+pub(crate) mod staff;

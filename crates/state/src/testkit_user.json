@@ -1,0 +1,190 @@
+{
+  "data": {
+    "User": {
+      "id": 210948,
+      "name": "FrierenFan",
+      "about": "I post about elves.",
+      "bannerImage": "https://s4.anilist.co/fixtures/user-210948-banner.png",
+      "siteUrl": "https://anilist.co/user/FrierenFan",
+      "isFollowing": false,
+      "isFollower": true,
+      "unreadNotificationCount": 0,
+      "donatorTier": 2,
+      "donatorBadge": "Elf Friend",
+      "createdAt": 1500000000,
+      "updatedAt": 1760000000,
+      "avatar": {
+        "large": "https://s4.anilist.co/fixtures/user-210948-l.png",
+        "medium": "https://s4.anilist.co/fixtures/user-210948-m.png"
+      },
+      "statistics": {
+        "anime": {
+          "count": 12,
+          "meanScore": 88.5,
+          "standardDeviation": 6.2,
+          "minutesWatched": 7200,
+          "episodesWatched": 300,
+          "chaptersRead": 0,
+          "volumesRead": 0,
+          "statuses": [
+            { "status": "CURRENT", "count": 2 },
+            { "status": "COMPLETED", "count": 8 },
+            { "status": "PLANNING", "count": 2 }
+          ],
+          "genres": [
+            { "genre": "Fantasy", "count": 6, "meanScore": 90.0 },
+            { "genre": "Adventure", "count": 5, "meanScore": 88.0 }
+          ],
+          "tags": [
+            { "tag": { "id": 1501, "name": "Adventure" }, "count": 4, "meanScore": 88.0 }
+          ],
+          "voiceActors": [
+            {
+              "voiceActor": {
+                "id": 200202,
+                "name": {
+                  "full": "Atsumi Tanezaki",
+                  "native": "種崎敦美",
+                  "userPreferred": "Atsumi Tanezaki"
+                }
+              },
+              "count": 2,
+              "meanScore": 92.0
+            }
+          ],
+          "studios": [
+            {
+              "studio": { "id": 1, "name": "Madhouse" },
+              "count": 2,
+              "meanScore": 85.0
+            }
+          ],
+          "staff": [
+            {
+              "staff": {
+                "id": 200201,
+                "name": {
+                  "full": "Keiichiro Saito",
+                  "native": "斎藤圭一郎",
+                  "userPreferred": "Keiichiro Saito"
+                }
+              },
+              "count": 2,
+              "meanScore": 90.0
+            }
+          ],
+          "formats": [
+            { "format": "TV", "count": 9, "meanScore": 88.0 },
+            { "format": "MOVIE", "count": 3, "meanScore": 89.5 }
+          ],
+          "scores": [{ "score": 90, "count": 4, "meanScore": 90.0 }],
+          "releaseYears": [
+            { "releaseYear": 2024, "count": 3, "meanScore": 85.0 }
+          ],
+          "startYears": [
+            { "startYear": 2024, "count": 3, "meanScore": 85.0 }
+          ],
+          "lengths": [{ "length": "12", "count": 2, "meanScore": 85.0 }]
+        },
+        "manga": {
+          "count": 4,
+          "meanScore": 87.0,
+          "standardDeviation": 5.0,
+          "minutesWatched": 0,
+          "episodesWatched": 0,
+          "chaptersRead": 120,
+          "volumesRead": 12,
+          "statuses": [{ "status": "READING", "count": 2 }],
+          "genres": [{ "genre": "Drama", "count": 2, "meanScore": 87.0 }],
+          "tags": [],
+          "voiceActors": [],
+          "studios": [],
+          "staff": [],
+          "formats": [{ "format": "MANGA", "count": 4, "meanScore": 87.0 }],
+          "scores": [{ "score": 85, "count": 2, "meanScore": 85.0 }],
+          "releaseYears": [],
+          "startYears": [],
+          "lengths": []
+        }
+      },
+      "favourites": {
+        "anime": {
+          "nodes": [
+            {
+              "id": 154587,
+              "type": "ANIME",
+              "format": "TV",
+              "status": "FINISHED",
+              "title": {
+                "romaji": "Sousou no Frieren",
+                "english": "Frieren: Beyond Journey's End",
+                "native": "葬送のフリーレン",
+                "userPreferred": "Frieren: Beyond Journey's End"
+              },
+              "coverImage": {
+                "extraLarge": "https://s4.anilist.co/fixtures/media-154587-xl.png",
+                "large": "https://s4.anilist.co/fixtures/media-154587-l.png",
+                "medium": "https://s4.anilist.co/fixtures/media-154587-m.png",
+                "color": "#92A9D9"
+              },
+              "bannerImage": null,
+              "averageScore": 92,
+              "meanScore": 89,
+              "popularity": 300000,
+              "favourites": 42000,
+              "genres": ["Adventure", "Drama", "Fantasy"],
+              "season": "FALL",
+              "seasonYear": 2023,
+              "episodes": 28,
+              "chapters": null,
+              "volumes": null,
+              "duration": 24,
+              "isAdult": false,
+              "siteUrl": "https://anilist.co/anime/154587"
+            }
+          ]
+        },
+        "manga": { "nodes": [] },
+        "characters": {
+          "nodes": [
+            {
+              "id": 100101,
+              "name": {
+                "full": "Frieren",
+                "native": "フリーレン",
+                "alternative": [],
+                "userPreferred": "Frieren"
+              },
+              "image": {
+                "large": "https://s4.anilist.co/fixtures/character-100101-l.png",
+                "medium": "https://s4.anilist.co/fixtures/character-100101-m.png"
+              },
+              "favourites": 32000,
+              "siteUrl": "https://anilist.co/character/100101"
+            }
+          ]
+        },
+        "staff": {
+          "nodes": [
+            {
+              "id": 200201,
+              "name": {
+                "full": "Keiichiro Saito",
+                "native": "斎藤圭一郎",
+                "userPreferred": "Keiichiro Saito"
+              },
+              "image": {
+                "large": "https://s4.anilist.co/fixtures/staff-200201-l.png",
+                "medium": "https://s4.anilist.co/fixtures/staff-200201-m.png"
+              },
+              "languageV2": "Japanese",
+              "primaryOccupations": ["Director"],
+              "favourites": 5400,
+              "siteUrl": "https://anilist.co/staff/200201"
+            }
+          ]
+        }
+      }
+    }
+  }
+}

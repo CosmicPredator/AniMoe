@@ -17,9 +17,11 @@
 mod account;
 mod activity;
 mod cache;
+mod character_details;
 mod cover;
 mod display;
 mod explore;
+mod explore_search;
 mod fonts;
 mod io;
 mod library;
@@ -33,6 +35,7 @@ mod review_store;
 mod score;
 mod search;
 mod session;
+mod staff_details;
 mod start_page;
 mod storage_info;
 mod tracker;
@@ -65,20 +68,32 @@ pub use library_filter::{
 // the media model types a details page reads (`MediaFormat`, `MediaSeason`
 // and `MediaStatus` already flow through `library_filter`).
 pub use anilist::model::airing::NextAiring;
-pub use anilist::model::ids::ReviewId;
+pub use anilist::model::ids::{CharacterId, ReviewId, StaffId, UserId};
 pub use anilist::model::media::{
-    CharacterEdge, CharacterRole, ExternalLink, Media, MediaRelation, MediaSource, MediaStats,
-    MediaTag, Review, ReviewFull, ReviewMedia, ScoreDistribution, Staff, StatusDistribution,
-    Studio, Trailer,
+    CharacterEdge, CharacterImage, CharacterName, CharacterRole, ExternalLink, Media,
+    MediaRelation, MediaSource, MediaStats, MediaTag, Review, ReviewFull, ReviewMedia,
+    ScoreDistribution, StaffEdge, StaffImage, StaffName, StatusDistribution, Studio, Trailer,
 };
+// The character/staff page vocabulary: summaries, detail models with their
+// credits, the two details stores and their lifecycles.
+pub use anilist::model::people::{
+    Character, CharacterMediaCredit, CharacterSummary, Staff, StaffCharacterCredit,
+    StaffMediaCredit, StaffSummary,
+};
+pub use character_details::{CharacterDetails, CharacterDetailsEvent};
 pub use media_details::{DetailsState, MediaDetails, MediaDetailsEvent};
 pub use media_link_preview::{MediaLinkPreview, MediaPreview, MediaPreviewStatus};
 pub use network::{Network, Reconnected};
 pub use review_store::{ReviewState, ReviewStore};
+pub use staff_details::{StaffDetails, StaffDetailsEvent};
 // The profile-page vocabulary a view may name: the store, its lifecycle and
 // the user/activity model types a profile page reads.
 pub use anilist::model::activity::Activity;
-pub use anilist::model::user::{StatBlock, StatusCount, User, UserAvatar, Viewer};
+pub use anilist::model::user::{
+    FormatStat, GenreStat, LengthStat, ReleaseYearStat, ScoreStat, StaffStat, StartYearStat,
+    StatBlock, StatusCount, StudioStat, TagStat, User, UserAvatar, UserStatistics, Viewer,
+    VoiceActorStat,
+};
 pub use profile::{ME, Profile, ProfileEvent, ProfilePage, ProfileState};
 pub use session::{
     Authorization, ExpiryNotice, Session, SessionEvent, SessionState, expiry_notice,
@@ -98,12 +113,15 @@ pub use notifications::{
 };
 // The Home page's trending shelf: the store and the lifecycle its section reads.
 pub use trending::{Trending, TrendingState};
-// The Search screen's results: the store, its lifecycle and the query the
-// title bar drives it with.
-pub use search::{Search, SearchState};
+// The Search screen's results: the store, its lifecycle, its scopes and
+// channels, and the query the title bar drives it with.
+pub use search::{Search, SearchChannel, SearchScope, SearchState};
 // The Explore page's shelves: the store, its bucket names and the lifecycle
 // its sections read.
 pub use explore::{ExploreShelf, Shelf, ShelfState};
+// The Explore page's in-page search: the store and the kind its results
+// answer for.
+pub use explore_search::{ExploreKind, ExploreSearch};
 // The Accounts pane's save store, and the options vocabulary it writes.
 pub use account::{AccountEvent, AccountSettings};
 pub use anilist::model::user::{ScoreFormat, UserOptionsPatch, UserTitleLanguage};

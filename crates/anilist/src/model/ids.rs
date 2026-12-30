@@ -35,6 +35,14 @@ id_newtype!(
     UserId(u32)
 );
 id_newtype!(
+    /// An AniList character id.
+    CharacterId(u32)
+);
+id_newtype!(
+    /// An AniList staff member id.
+    StaffId(u32)
+);
+id_newtype!(
     /// An AniList activity id.
     ActivityId(u32)
 );

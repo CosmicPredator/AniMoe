@@ -42,8 +42,8 @@ pub use client::{AniList, Config, ENDPOINT, Operation, OperationKind, TokenSourc
 pub use error::{ApiError, ErrorLocation, GraphqlError, ValidationIssue};
 pub use model::*;
 pub use ops::{
-    ActivityOps, ListOps, MediaOps, NotifyOps, ReviewOps, SearchQuery, SeasonQuery, UserOps,
-    UserRef,
+    ActivityOps, ListOps, MediaOps, NotifyOps, PeopleOps, ReviewOps, SearchQuery, SeasonQuery,
+    UserOps, UserRef,
 };
 pub use throttle::{RateLimitConfig, RateLimitSnapshot, RateLimiter};
 pub use token::{

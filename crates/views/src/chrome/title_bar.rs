@@ -3,14 +3,13 @@ use gpui::Decorations;
 use gpui::accesskit::Role;
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, AnyView, App, Context, Entity, FocusHandle, Focusable, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, Pixels, Render, SharedString, Window, div, px,
+    AnyElement, AnyView, App, Context, Entity, MouseButton, MouseDownEvent, MouseMoveEvent,
+    MouseUpEvent, Pixels, Render, SharedString, Window, div, px,
 };
 use input::{SEARCH_CONTEXT, ToggleSidebar};
-use router::Destination;
 use state::{
     Activity, ActivityFeed, ActivityFeedState, ActivityScope, FeedState, Notification,
-    NotificationKind, Notifications, Search,
+    NotificationKind, Notifications,
 };
 use std::rc::Rc;
 use ui::{
@@ -19,6 +18,7 @@ use ui::{
 };
 
 use crate::chrome::toasts::{ToastRequest, ToastStack};
+use crate::screens::search::SearchView;
 use crate::shared::activity_row::{ago, near_bottom, request_more};
 
 /// Whether the system zooms on a title-bar double click, or the window does.
@@ -58,14 +58,20 @@ pub(crate) struct TitleBar {
     notifications_scroll: Entity<Scrollbar>,
     activity_scroll: Entity<Scrollbar>,
     /// The global search field, centred on the window over the bar. Enter
-    /// hands its line to the search store and the Search screen; Escape
-    /// clears it or lets the page take the keyboard back.
+    /// hands its line to the search popup; Escape clears it or lets the page
+    /// take the keyboard back.
     search: Entity<Input>,
+    /// The floating search popup the field's Enter opens.
+    search_view: Entity<SearchView>,
     grabbed: bool,
 }
 
 impl TitleBar {
-    pub fn new(toasts: Entity<ToastStack>, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        toasts: Entity<ToastStack>,
+        search_view: Entity<SearchView>,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let trail = router::trail(cx);
         cx.observe(&trail, |_, _, cx| cx.notify()).detach();
         // The corner panels' stores are built on first use; the bar follows
@@ -129,6 +135,7 @@ impl TitleBar {
             notifications_scroll,
             activity_scroll,
             search,
+            search_view,
             grabbed: false,
         }
     }
@@ -175,24 +182,16 @@ impl TitleBar {
         cx.refresh_windows();
     }
 
-    /// The search field's focus handle, for the shell's open-search
-    /// shortcut to put the keyboard in.
-    pub(crate) fn search_focus_handle(&self, cx: &App) -> FocusHandle {
-        self.search.focus_handle(cx)
-    }
-
-    /// Enter in the field: the typed line becomes the search store's query
-    /// and the shell lands on the Search screen — the store fetches only
-    /// when the page asks. An empty line is ignored. The field then lets
-    /// the page take the keyboard back.
+    /// Enter in the field: the typed line becomes the search query and the
+    /// floating search popup opens over the current page. An empty line is
+    /// ignored.
     fn search_enter(&mut self, _: &Submit, window: &mut Window, cx: &mut Context<Self>) {
         let text = self.search.read(cx).text().trim().to_owned();
         if text.is_empty() {
             return;
         }
-        Search::global(cx).update(cx, |store, cx| store.set_query(&text, cx));
-        router::navigate(Destination::Search, cx);
-        ui::FocusFallback::release(window, cx);
+        self.search_view
+            .update(cx, |view, cx| view.open(Some(&text), window, cx));
     }
 
     /// Escape in the field: a line typed is cleared first, then a second

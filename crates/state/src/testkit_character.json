@@ -1,0 +1,137 @@
+{
+  "data": {
+    "Character": {
+      "id": 100101,
+      "name": {
+        "full": "Frieren",
+        "native": "フリーレン",
+        "alternative": ["Frieren the Slayer", "The Elf Mage"],
+        "userPreferred": "Frieren"
+      },
+      "image": {
+        "large": "https://s4.anilist.co/fixtures/character-100101-l.png",
+        "medium": "https://s4.anilist.co/fixtures/character-100101-m.png"
+      },
+      "description": "An elf mage who outlived her party and sets out to understand the humans she once travelled with.",
+      "gender": "Female",
+      "dateOfBirth": { "year": null, "month": null, "day": null },
+      "age": "1000+",
+      "bloodType": null,
+      "favourites": 32000,
+      "siteUrl": "https://anilist.co/character/100101",
+      "isFavourite": true,
+      "media": {
+        "edges": [
+          {
+            "characterRole": "MAIN",
+            "voiceActors": [
+              {
+                "id": 200201,
+                "name": {
+                  "full": "Atsumi Tanezaki",
+                  "native": "種崎敦美",
+                  "userPreferred": "Atsumi Tanezaki"
+                },
+                "image": {
+                  "large": "https://s4.anilist.co/fixtures/staff-200201-l.png",
+                  "medium": "https://s4.anilist.co/fixtures/staff-200201-m.png"
+                },
+                "languageV2": "Japanese",
+                "primaryOccupations": ["Voice Actress"],
+                "favourites": 4200,
+                "siteUrl": "https://anilist.co/staff/200201"
+              }
+            ],
+            "englishVoiceActors": [
+              {
+                "id": 200301,
+                "name": {
+                  "full": "Mallorie Rodak",
+                  "native": null,
+                  "userPreferred": "Mallorie Rodak"
+                },
+                "image": {
+                  "large": "https://s4.anilist.co/fixtures/staff-200301-l.png",
+                  "medium": "https://s4.anilist.co/fixtures/staff-200301-m.png"
+                },
+                "languageV2": "English",
+                "primaryOccupations": ["Voice Actress"],
+                "favourites": 800,
+                "siteUrl": "https://anilist.co/staff/200301"
+              }
+            ],
+            "node": {
+              "id": 154587,
+              "type": "ANIME",
+              "format": "TV",
+              "status": "FINISHED",
+              "title": {
+                "romaji": "Sousou no Frieren",
+                "english": "Frieren: Beyond Journey's End",
+                "native": "葬送のフリーレン",
+                "userPreferred": "Frieren: Beyond Journey's End"
+              },
+              "coverImage": {
+                "extraLarge": "https://s4.anilist.co/fixtures/media-154587-xl.png",
+                "large": "https://s4.anilist.co/fixtures/media-154587-l.png",
+                "medium": "https://s4.anilist.co/fixtures/media-154587-m.png",
+                "color": "#92A9D9"
+              },
+              "bannerImage": "https://s4.anilist.co/fixtures/media-154587-banner.png",
+              "averageScore": 92,
+              "meanScore": 89,
+              "popularity": 300000,
+              "favourites": 42000,
+              "genres": ["Adventure", "Drama", "Fantasy"],
+              "season": "FALL",
+              "seasonYear": 2023,
+              "episodes": 28,
+              "chapters": null,
+              "volumes": null,
+              "duration": 24,
+              "isAdult": false,
+              "siteUrl": "https://anilist.co/anime/154587"
+            }
+          },
+          {
+            "characterRole": "SUPPORTING",
+            "voiceActors": [],
+            "englishVoiceActors": [],
+            "node": {
+              "id": 300642,
+              "type": "MANGA",
+              "format": "MANGA",
+              "status": "RELEASING",
+              "title": {
+                "romaji": "Sousou no Frieren (Manga)",
+                "english": "Frieren: Beyond Journey's End",
+                "native": "葬送のフリーレン",
+                "userPreferred": "Frieren Manga"
+              },
+              "coverImage": {
+                "extraLarge": "https://s4.anilist.co/fixtures/media-300642-xl.png",
+                "large": "https://s4.anilist.co/fixtures/media-300642-l.png",
+                "medium": "https://s4.anilist.co/fixtures/media-300642-m.png",
+                "color": "#7B9C8A"
+              },
+              "bannerImage": null,
+              "averageScore": 90,
+              "meanScore": 88,
+              "popularity": 90000,
+              "favourites": 12000,
+              "genres": ["Adventure", "Drama", "Fantasy"],
+              "season": null,
+              "seasonYear": 2020,
+              "episodes": null,
+              "chapters": 140,
+              "volumes": 14,
+              "duration": null,
+              "isAdult": false,
+              "siteUrl": "https://anilist.co/manga/300642"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

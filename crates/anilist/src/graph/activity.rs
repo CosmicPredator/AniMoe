@@ -139,6 +139,13 @@ pub(crate) struct WireUserSummary {
     pub name: Option<String>,
     #[serde(default)]
     pub avatar: Option<WireSummaryAvatar>,
+    /// Selected by user search; omitted in activity author references.
+    #[serde(default)]
+    pub banner_image: Option<String>,
+    #[serde(default)]
+    pub site_url: Option<String>,
+    #[serde(default)]
+    pub is_following: Option<bool>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]

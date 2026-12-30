@@ -15,12 +15,14 @@
 use crate::error::ApiError;
 use crate::model::activity::Activity;
 use crate::model::activity::ActivityLikeEcho;
+use crate::model::activity::UserSummary;
 use crate::model::airing::NextAiring;
-use crate::model::ids::{ActivityId, ListEntryId, MediaId, ReviewId, UserId};
+use crate::model::ids::{ActivityId, CharacterId, ListEntryId, MediaId, ReviewId, StaffId, UserId};
 use crate::model::list::{EntryMutation, MediaListCollection, MediaListEntry};
 use crate::model::media::{Media, MediaKind, MediaSeason, ReviewFull};
 use crate::model::notify::Notification;
 use crate::model::paging::{Page, Paged};
+use crate::model::people::{Character, CharacterSummary, Staff, StaffSummary};
 use crate::model::user::UserOptionsPatch;
 use crate::model::user::{User, Viewer};
 
@@ -100,6 +102,28 @@ pub trait UserOps: Send + Sync {
     /// Saves the changed account options through `UpdateUser`. The patch
     /// carries only the changed fields; the echo confirms the change landed.
     async fn update_options(&self, patch: &UserOptionsPatch) -> Result<(), ApiError>;
+}
+
+/// Character, staff and user search plus character/staff detail reads.
+#[async_trait::async_trait]
+pub trait PeopleOps: Send + Sync {
+    async fn character(&self, id: CharacterId) -> Result<Character, ApiError>;
+    async fn staff(&self, id: StaffId) -> Result<Staff, ApiError>;
+    async fn search_characters(
+        &self,
+        text: &str,
+        page: Page,
+    ) -> Result<Paged<Vec<CharacterSummary>>, ApiError>;
+    async fn search_staff(
+        &self,
+        text: &str,
+        page: Page,
+    ) -> Result<Paged<Vec<StaffSummary>>, ApiError>;
+    async fn search_users(
+        &self,
+        text: &str,
+        page: Page,
+    ) -> Result<Paged<Vec<UserSummary>>, ApiError>;
 }
 
 /// Activity feed reads and mutations.

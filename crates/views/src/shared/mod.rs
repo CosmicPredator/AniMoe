@@ -2,6 +2,7 @@ pub(crate) mod activity_row;
 pub(crate) mod appearance;
 pub(crate) mod context_menu;
 pub(crate) mod date;
+pub(crate) mod entry_editor;
 pub(crate) mod font_file;
 pub(crate) mod header;
 pub(crate) mod markdown;
@@ -72,6 +73,10 @@ pub(crate) fn destination_title(destination: &Destination) -> gpui::SharedString
         // A media page is opened for a specific work, whose own name the page carries.
         Destination::Media(_, id) => id.clone(),
         Destination::Review(_, _) => "Review".into(),
+        // The people pages name their kind in the title bar; the loaded name
+        // is the page's own heading, so the bar stays stable before a load.
+        Destination::Character(_) => "Character".into(),
+        Destination::Staff(_) => "Staff".into(),
         Destination::Profile(name) if name == "me" => "Profile".into(),
         Destination::Profile(name) => name.clone(),
         Destination::Library(kind, _) => match kind {

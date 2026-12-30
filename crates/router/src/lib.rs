@@ -182,6 +182,10 @@ pub enum Destination {
     /// One user review by its AniList review id, within the media kind it
     /// was opened from. The review itself carries its media for the way back.
     Review(MediaKind, SharedString),
+    /// One character by its AniList id.
+    Character(SharedString),
+    /// One staff member by its AniList id.
+    Staff(SharedString),
     /// A user by their name.
     Profile(SharedString),
     /// One of the user's lists for anime or manga.

@@ -27,6 +27,7 @@ use ui::{
 
 use crate::chrome::toasts::ToastRequest;
 use crate::chrome::{TitleBar, TitleBarOptions, ToastStack, window_radius};
+use crate::screens::character::CharacterView;
 use crate::screens::explore::ExploreView;
 use crate::screens::home::HomeView;
 use crate::screens::library::LibraryView;
@@ -38,6 +39,7 @@ use crate::screens::search::SearchView;
 use crate::screens::settings::SettingsView;
 use crate::screens::showcase::ShowcaseView;
 use crate::screens::sign_in::SignInView;
+use crate::screens::staff::StaffView;
 use crate::shared::appearance::Appearance;
 use crate::shells::{Workspace, shell_context};
 
@@ -60,6 +62,8 @@ struct Screens {
     review: Entity<ReviewView>,
     settings: Entity<SettingsView>,
     profile: Entity<ProfileView>,
+    character: Entity<CharacterView>,
+    staff: Entity<StaffView>,
     search: Entity<SearchView>,
 }
 
@@ -84,6 +88,10 @@ enum Target {
     Settings,
     /// A user's profile page: the signed-in user for "me", a user by name.
     Profile,
+    /// A character page: one character by its AniList id.
+    Character,
+    /// A staff page: one staff member by its AniList id.
+    Staff,
     /// The search results: the query the title bar's field handed over.
     Search,
     /// An honest "lands in a later phase" page.
@@ -104,6 +112,8 @@ fn target(destination: &Destination, signed_in: bool) -> Target {
         Destination::Library(_, _) if signed_in => Target::Library,
         Destination::Media(..) if signed_in => Target::Media,
         Destination::Review(..) if signed_in => Target::Review,
+        Destination::Character(_) if signed_in => Target::Character,
+        Destination::Staff(_) if signed_in => Target::Staff,
         Destination::Profile(_) if signed_in => Target::Profile,
         Destination::Settings(_) if signed_in => Target::Settings,
         Destination::Search if signed_in => Target::Search,
@@ -128,6 +138,10 @@ enum Focus {
     Review,
     /// The profile screen's own focus handle.
     Profile,
+    /// The character screen's own focus handle.
+    Character,
+    /// The staff screen's own focus handle.
+    Staff,
     /// The workspace, the shell's fallback focus.
     Workspace,
 }
@@ -146,11 +160,9 @@ pub struct Root {
     /// The focus the next render hands the window, set by every `show` and
     /// taken by the first render after it.
     pending_focus: Option<Focus>,
-    /// Whether the next render puts the keyboard in the title bar's search
-    /// field, asked by the open-search shortcut. A separate ask, because the
-    /// navigation it triggers lands in the same flush and would otherwise
-    /// overwrite the pending focus with the page's own.
-    pending_search_focus: bool,
+    /// Whether the next render opens the search popup, asked when a route
+    /// lands on the legacy Search destination (the start page).
+    pending_search_open: bool,
     /// The demo dialog the showcase opens, owned here so it paints over the whole window,
     /// outside the workspace's cached and veiled subtree.
     dialog: bool,
@@ -167,7 +179,10 @@ impl Root {
         let appearance = cx.new(|cx| Appearance::new(window, cx));
         let toasts = cx.new(crate::chrome::ToastStack::new);
         let workspace = cx.new(Workspace::new);
-        let title_bar = cx.new(|cx| TitleBar::new(toasts.clone(), cx));
+        // The floating search popup rides on the state's search store, which
+        // the title bar's field drives and the popup asks to fetch on render.
+        let search = cx.new(SearchView::new);
+        let title_bar = cx.new(|cx| TitleBar::new(toasts.clone(), search.clone(), cx));
 
         // The session decides what every destination shows; the sign-in view
         // reads it directly, the root only follows its events.
@@ -192,6 +207,9 @@ impl Root {
         let review = cx.new(ReviewView::new);
         // The profile screen rides on the state's profile store.
         let profile = cx.new(|cx| ProfileView::new(toasts.clone(), cx));
+        // The people pages ride on the state's character and staff stores.
+        let character = cx.new(CharacterView::new);
+        let staff = cx.new(StaffView::new);
         // The settings screen drives the shared appearance from its panes,
         // and speaks through the shell's toasts.
         let settings = cx.new(|cx| SettingsView::new(appearance.clone(), toasts.clone(), cx));
@@ -200,9 +218,9 @@ impl Root {
         // The Explore screen rides on the state's per-shelf stores, which
         // fetch only when their page shows.
         let explore = cx.new(ExploreView::new);
-        // The search screen rides on the state's search store, which the
-        // title bar's field drives and the page asks to fetch on view.
-        let search = cx.new(SearchView::new);
+        // The popup opens and closes itself; the root repaints its overlay
+        // whenever that changes.
+        cx.observe(&search, |_, _, cx| cx.notify()).detach();
         let screens = Screens {
             home,
             sign_in,
@@ -214,6 +232,8 @@ impl Root {
             review,
             settings,
             profile,
+            character,
+            staff,
             search,
         };
 
@@ -305,7 +325,7 @@ impl Root {
             screens,
             shown: Target::SignIn,
             pending_focus: None,
-            pending_search_focus: false,
+            pending_search_open: false,
             dialog: false,
             dialog_input,
             dialog_focus: ModalFocus::new(cx),
@@ -411,6 +431,18 @@ impl Root {
                     .update(cx, |view, cx| view.show(destination, cx));
                 self.screens.profile.clone().into()
             }
+            Target::Character => {
+                self.screens
+                    .character
+                    .update(cx, |view, cx| view.show(destination, cx));
+                self.screens.character.clone().into()
+            }
+            Target::Staff => {
+                self.screens
+                    .staff
+                    .update(cx, |view, cx| view.show(destination, cx));
+                self.screens.staff.clone().into()
+            }
             Target::Settings => {
                 self.screens
                     .settings
@@ -418,9 +450,13 @@ impl Root {
                 self.screens.settings.clone().into()
             }
             Target::Search => {
-                // The store's load follows the page on screen; the screen
-                // asks on render, like the profile's does.
-                self.screens.search.clone().into()
+                // A route to Search opens the floating search popup over the
+                // Home page; the popup itself is the surface.
+                self.screens
+                    .home
+                    .update(cx, |view, cx| view.show(&Destination::Home, cx));
+                self.pending_search_open = true;
+                self.screens.home.clone().into()
             }
             Target::Placeholder => {
                 self.screens.placeholder.update(cx, |placeholder, cx| {
@@ -441,6 +477,8 @@ impl Root {
             Target::Media => Focus::Media,
             Target::Review => Focus::Review,
             Target::Profile => Focus::Profile,
+            Target::Character => Focus::Character,
+            Target::Staff => Focus::Staff,
             Target::Settings | Target::Showcase | Target::Search | Target::Placeholder => {
                 Focus::Workspace
             }
@@ -461,6 +499,8 @@ impl Root {
             Target::Media => Some(self.screens.media.read(cx).focus_handle(cx)),
             Target::Review => Some(self.screens.review.read(cx).focus_handle(cx)),
             Target::Profile => Some(self.screens.profile.read(cx).focus_handle(cx)),
+            Target::Character => Some(self.screens.character.read(cx).focus_handle(cx)),
+            Target::Staff => Some(self.screens.staff.read(cx).focus_handle(cx)),
             Target::Settings | Target::Showcase | Target::Search | Target::Placeholder => {
                 Some(self.workspace.read(cx).focus_handle())
             }
@@ -656,18 +696,26 @@ impl Render for Root {
                 let profile = self.screens.profile.read(cx).focus_handle(cx);
                 window.focus(&profile, cx);
             }
+            Some(Focus::Character) => {
+                let character = self.screens.character.read(cx).focus_handle(cx);
+                window.focus(&character, cx);
+            }
+            Some(Focus::Staff) => {
+                let staff = self.screens.staff.read(cx).focus_handle(cx);
+                window.focus(&staff, cx);
+            }
             Some(Focus::Workspace) => {
                 let workspace = self.workspace.read(cx).focus_handle();
                 window.focus(&workspace, cx);
             }
             None => {}
         }
-        // The open-search shortcut's own ask, taken after the page's: the
-        // field takes the keyboard from whatever the navigation handed it
-        // to, so the next keystrokes type the query.
-        if std::mem::take(&mut self.pending_search_focus) {
-            let field = self.title_bar.read(cx).search_focus_handle(cx);
-            window.focus(&field, cx);
+        // A route that landed on the legacy Search destination opens the
+        // floating search popup over the page.
+        if std::mem::take(&mut self.pending_search_open) {
+            self.screens
+                .search
+                .update(cx, |view, cx| view.open(None, window, cx));
         }
         // The fallback stays pointed at the view on screen, so it is always where the keyboard
         // comes back to, even after a session flip that did not move the trail.
@@ -742,14 +790,13 @@ impl Render for Root {
             .on_action(|_: &NavigateForward, _, cx| router::forward(cx))
             .on_action(cx.listener(|this, _: &OpenHome, _, cx| this.open(Destination::Home, cx)))
             .on_action(|_: &OpenShowcase, _, cx| router::navigate(Destination::Showcase, cx))
-            .on_action(cx.listener(|this, _: &OpenSearch, _, cx| {
-                this.open(Destination::Search, cx);
-                // The shortcut also puts the keyboard in the bar's field,
-                // wherever the page it left was holding it, so the next
-                // keystrokes type the query.
-                if this.signed_in(cx) {
-                    this.pending_search_focus = true;
+            .on_action(cx.listener(|this, _: &OpenSearch, window, cx| {
+                if !this.signed_in(cx) {
+                    return;
                 }
+                this.screens
+                    .search
+                    .update(cx, |view, cx| view.open(None, window, cx));
             }))
             .on_action(cx.listener(|this, _: &OpenSettings, _, cx| {
                 if this.signed_in(cx) {
@@ -812,6 +859,11 @@ impl Render for Root {
                     .bottom_0()
                     .child(deferred(self.toasts.clone())),
             )
+            // The global search popup floats over the whole window, the way
+            // macOS Finder/Spotlight panes do.
+            .when(self.screens.search.read(cx).is_open(), |root| {
+                root.child(deferred(self.screens.search.clone()))
+            })
             .children(dialog)
             .child(lingers());
         // Under client-side decorations no compositor supplies resize borders, so the

@@ -18,8 +18,8 @@ use serde_json::Value;
 use crate::error::{ApiError, GraphqlError};
 use crate::graph::response::Envelope;
 use crate::ops::{
-    ActivityOps, ListOps, MediaOps, NotifyOps, ReviewOps, SearchQuery, SeasonQuery, UserOps,
-    UserRef,
+    ActivityOps, ListOps, MediaOps, NotifyOps, PeopleOps, ReviewOps, SearchQuery, SeasonQuery,
+    UserOps, UserRef,
 };
 use crate::throttle::RateLimiter;
 use crate::token::SecretToken;
@@ -839,6 +839,121 @@ impl UserOps for AniList {
             .toggle_follow
             .and_then(|followed| followed.is_following)
             .unwrap_or(false))
+    }
+}
+
+// ---------------------------------------------------------------------------
+// PeopleOps
+// ---------------------------------------------------------------------------
+
+#[async_trait::async_trait]
+impl PeopleOps for AniList {
+    async fn character(
+        &self,
+        id: crate::model::ids::CharacterId,
+    ) -> Result<crate::model::people::Character, ApiError> {
+        let variables = serde_json::to_value(crate::queries::media::IdVariables {
+            id: i64::from(id.get()),
+        })
+        .map_err(|error| ApiError::Config(error.to_string()))?;
+        let response: crate::graph::people::WireCharacterResponse = self
+            .execute(
+                Operation::query("Character"),
+                crate::queries::people::CHARACTER_DETAIL,
+                Some(variables),
+            )
+            .await?;
+        response
+            .character
+            .map(crate::convert::character_from_wire)
+            .ok_or(ApiError::NotFound)
+    }
+
+    async fn staff(
+        &self,
+        id: crate::model::ids::StaffId,
+    ) -> Result<crate::model::people::Staff, ApiError> {
+        let variables = serde_json::to_value(crate::queries::media::IdVariables {
+            id: i64::from(id.get()),
+        })
+        .map_err(|error| ApiError::Config(error.to_string()))?;
+        let response: crate::graph::people::WireStaffResponse = self
+            .execute(
+                Operation::query("Staff"),
+                crate::queries::people::STAFF_DETAIL,
+                Some(variables),
+            )
+            .await?;
+        response
+            .staff
+            .map(crate::convert::staff_detail_from_wire)
+            .ok_or(ApiError::NotFound)
+    }
+
+    async fn search_characters(
+        &self,
+        text: &str,
+        page: crate::model::paging::Page,
+    ) -> Result<crate::model::paging::Paged<Vec<crate::model::people::CharacterSummary>>, ApiError>
+    {
+        let variables = serde_json::to_value(crate::queries::people::PeopleSearchVariables {
+            search: text.to_owned(),
+            page: page.page as i32,
+            per_page: page.per_page as i32,
+        })
+        .map_err(|error| ApiError::Config(error.to_string()))?;
+        let response: crate::graph::people::WireCharacterPage = self
+            .execute(
+                Operation::query("CharacterSearch"),
+                crate::queries::people::CHARACTER_SEARCH,
+                Some(variables),
+            )
+            .await?;
+        crate::convert::character_page(response, page)
+    }
+
+    async fn search_staff(
+        &self,
+        text: &str,
+        page: crate::model::paging::Page,
+    ) -> Result<crate::model::paging::Paged<Vec<crate::model::people::StaffSummary>>, ApiError>
+    {
+        let variables = serde_json::to_value(crate::queries::people::PeopleSearchVariables {
+            search: text.to_owned(),
+            page: page.page as i32,
+            per_page: page.per_page as i32,
+        })
+        .map_err(|error| ApiError::Config(error.to_string()))?;
+        let response: crate::graph::people::WireStaffPage = self
+            .execute(
+                Operation::query("StaffSearch"),
+                crate::queries::people::STAFF_SEARCH,
+                Some(variables),
+            )
+            .await?;
+        crate::convert::staff_page(response, page)
+    }
+
+    async fn search_users(
+        &self,
+        text: &str,
+        page: crate::model::paging::Page,
+    ) -> Result<crate::model::paging::Paged<Vec<crate::model::activity::UserSummary>>, ApiError>
+    {
+        let variables = serde_json::to_value(crate::queries::people::PeopleSearchVariables {
+            search: text.to_owned(),
+            page: page.page as i32,
+            per_page: page.per_page as i32,
+        })
+        .map_err(|error| ApiError::Config(error.to_string()))?;
+        let response: crate::graph::people::WireUserPage = self
+            .execute(
+                Operation::query("UserSearch"),
+                crate::queries::people::USER_SEARCH,
+                Some(variables),
+            )
+            .await?;
+        crate::convert::user_page(response, page)
     }
 }
 

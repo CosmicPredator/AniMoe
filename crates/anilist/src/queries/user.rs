@@ -92,6 +92,22 @@ pub(crate) const USER: &str = "fragment MediaCard on Media {
   isAdult
   siteUrl
 }
+fragment CharacterSummary on Character {
+  id
+  name { full native alternative userPreferred }
+  image { large medium }
+  favourites
+  siteUrl
+}
+fragment StaffSummary on Staff {
+  id
+  name { full native userPreferred }
+  image { large medium }
+  languageV2
+  primaryOccupations
+  favourites
+  siteUrl
+}
 fragment UserFields on User {
   id
   name
@@ -101,6 +117,10 @@ fragment UserFields on User {
   isFollowing
   isFollower
   unreadNotificationCount
+  donatorTier
+  donatorBadge
+  createdAt
+  updatedAt
   avatar { large medium }
   options {
     titleLanguage
@@ -139,6 +159,16 @@ fragment UserFields on User {
       chaptersRead
       volumesRead
       statuses(limit: 6) { status count }
+      genres { genre count meanScore }
+      tags { tag { id name } count meanScore }
+      voiceActors { voiceActor { id name { full native userPreferred } } count meanScore }
+      studios { studio { id name } count meanScore }
+      staff { staff { id name { full native userPreferred } } count meanScore }
+      formats { format count meanScore }
+      scores { score count meanScore }
+      releaseYears { releaseYear count meanScore }
+      startYears { startYear count meanScore }
+      lengths { length count meanScore }
     }
     manga {
       count
@@ -149,11 +179,23 @@ fragment UserFields on User {
       chaptersRead
       volumesRead
       statuses(limit: 6) { status count }
+      genres { genre count meanScore }
+      tags { tag { id name } count meanScore }
+      voiceActors { voiceActor { id name { full native userPreferred } } count meanScore }
+      studios { studio { id name } count meanScore }
+      staff { staff { id name { full native userPreferred } } count meanScore }
+      formats { format count meanScore }
+      scores { score count meanScore }
+      releaseYears { releaseYear count meanScore }
+      startYears { startYear count meanScore }
+      lengths { length count meanScore }
     }
   }
   favourites {
     anime(perPage: 25) { nodes { ...MediaCard } }
     manga(perPage: 25) { nodes { ...MediaCard } }
+    characters(perPage: 25) { nodes { ...CharacterSummary } }
+    staff(perPage: 25) { nodes { ...StaffSummary } }
   }
 }
 query User($id: Int, $name: String) {

@@ -1,0 +1,48 @@
+{
+  "data": {
+    "Page": {
+      "pageInfo": {
+        "total": 3,
+        "perPage": 24,
+        "currentPage": 1,
+        "lastPage": 1,
+        "hasNextPage": false
+      },
+      "users": [
+        {
+          "id": 210948,
+          "name": "FrierenFan",
+          "avatar": {
+            "large": "https://s4.anilist.co/fixtures/user-210948-l.png",
+            "medium": "https://s4.anilist.co/fixtures/user-210948-m.png"
+          },
+          "bannerImage": "https://s4.anilist.co/fixtures/user-210948-banner.png",
+          "siteUrl": "https://anilist.co/user/FrierenFan",
+          "isFollowing": false
+        },
+        {
+          "id": 210949,
+          "name": "ElfScholar",
+          "avatar": {
+            "large": "https://s4.anilist.co/fixtures/user-210949-l.png",
+            "medium": null
+          },
+          "bannerImage": null,
+          "siteUrl": "https://anilist.co/user/ElfScholar",
+          "isFollowing": true
+        },
+        {
+          "id": 210950,
+          "name": "MageMongoose",
+          "avatar": {
+            "large": null,
+            "medium": null
+          },
+          "bannerImage": null,
+          "siteUrl": "https://anilist.co/user/MageMongoose",
+          "isFollowing": false
+        }
+      ]
+    }
+  }
+}

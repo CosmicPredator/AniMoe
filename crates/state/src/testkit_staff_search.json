@@ -1,0 +1,63 @@
+{
+  "data": {
+    "Page": {
+      "pageInfo": {
+        "total": 3,
+        "perPage": 24,
+        "currentPage": 1,
+        "lastPage": 1,
+        "hasNextPage": false
+      },
+      "staff": [
+        {
+          "id": 200201,
+          "name": {
+            "full": "Keiichiro Saito",
+            "native": "斎藤圭一郎",
+            "userPreferred": "Keiichiro Saito"
+          },
+          "image": {
+            "large": "https://s4.anilist.co/fixtures/staff-200201-l.png",
+            "medium": "https://s4.anilist.co/fixtures/staff-200201-m.png"
+          },
+          "languageV2": "Japanese",
+          "primaryOccupations": ["Director", "Storyboard"],
+          "favourites": 5400,
+          "siteUrl": "https://anilist.co/staff/200201"
+        },
+        {
+          "id": 200202,
+          "name": {
+            "full": "Atsumi Tanezaki",
+            "native": "種崎敦美",
+            "userPreferred": "Atsumi Tanezaki"
+          },
+          "image": {
+            "large": "https://s4.anilist.co/fixtures/staff-200202-l.png",
+            "medium": "https://s4.anilist.co/fixtures/staff-200202-m.png"
+          },
+          "languageV2": "Japanese",
+          "primaryOccupations": ["Voice Actress"],
+          "favourites": 4200,
+          "siteUrl": "https://anilist.co/staff/200202"
+        },
+        {
+          "id": 200203,
+          "name": {
+            "full": "Evan Call",
+            "native": null,
+            "userPreferred": "Evan Call"
+          },
+          "image": {
+            "large": "https://s4.anilist.co/fixtures/staff-200203-l.png",
+            "medium": "https://s4.anilist.co/fixtures/staff-200203-m.png"
+          },
+          "languageV2": "English",
+          "primaryOccupations": ["Music"],
+          "favourites": 3100,
+          "siteUrl": "https://anilist.co/staff/200203"
+        }
+      ]
+    }
+  }
+}

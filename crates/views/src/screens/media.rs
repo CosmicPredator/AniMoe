@@ -28,19 +28,20 @@ use gpui::{
 };
 use router::{Destination, LibraryTab, MediaKind, navigate};
 use state::{
-    CharacterRole, DetailsState, EntryEdit, FuzzyDate, Library, LibraryEvent, Media, MediaActivity,
-    MediaDetails, MediaDetailsEvent, MediaId, MediaListEntry, MediaListStatus, MediaRelation,
-    MediaSource, MediaTag, NextAiring, Review, ScoreDistribution, Trailer,
+    CharacterRole, DetailsState, EntryEdit, FuzzyDate, Library, LibraryEvent, LibraryState, Media,
+    MediaActivity, MediaDetails, MediaDetailsEvent, MediaId, MediaListEntry, MediaListStatus,
+    MediaRelation, MediaSource, MediaTag, NextAiring, Review, ScoreDistribution, Trailer,
 };
 use ui::{
-    ActiveTheme as _, Artwork, Avatar, Badge, Button, Checkbox, Glowing as _, Label, POSTER_RATIO,
-    Room, Scrollbar, Scroller, Skeleton, TabBar, Text, Theme, Vacancy, tabular,
+    ActiveTheme as _, Artwork, Avatar, Badge, Button, Checkbox, Glowing as _, Input, Label,
+    POSTER_RATIO, Room, Scrollbar, Scroller, Skeleton, TabBar, Text, Theme, Vacancy, tabular,
 };
 
 use crate::chrome::Chrome;
 use crate::chrome::ToastStack;
 use crate::chrome::toasts::ToastRequest;
 use crate::shared::date::relative_time;
+use crate::shared::entry_editor::{self, EntryEditorHost, EntryEditorState};
 use crate::shared::markdown::Markdown;
 use crate::shared::media_card::{self, MediaCard};
 use crate::shared::status::{Status, StatusChip};
@@ -165,8 +166,34 @@ pub struct MediaView {
     /// The library save-failure subscription of the kind on screen; replaced
     /// when the kind changes.
     save_watch: Option<Subscription>,
+    /// The shared list-entry editor modal, over the details page.
+    editor: EntryEditorState,
     bar: Entity<Scrollbar>,
     focus: FocusHandle,
+}
+
+impl EntryEditorHost for MediaView {
+    fn editor_state(&self) -> &EntryEditorState {
+        &self.editor
+    }
+
+    fn editor_state_mut(&mut self) -> &mut EntryEditorState {
+        &mut self.editor
+    }
+
+    fn editor_kind(&self) -> MediaKind {
+        self.kind
+    }
+
+    fn save_editor(&mut self, media_id: MediaId, edit: EntryEdit, cx: &mut Context<Self>) {
+        self.library
+            .update(cx, |library, cx| library.save_entry(media_id, edit, cx));
+    }
+
+    fn save_new_editor(&mut self, media: &Media, edit: EntryEdit, cx: &mut Context<Self>) {
+        self.library
+            .update(cx, |library, cx| library.save_new_entry(media, edit, cx));
+    }
 }
 
 impl Focusable for MediaView {
@@ -219,6 +246,7 @@ impl MediaView {
             spoilers: false,
             va_language: VaLanguage::Japanese,
             save_watch: None,
+            editor: EntryEditorState::new(cx),
             bar,
             focus: cx.focus_handle(),
         };
@@ -294,8 +322,9 @@ impl MediaView {
         self.shown = Some((kind, id.clone()));
         self.kind = kind;
         // A new page opens on Overview; the spoiler choice stays with the
-        // reader across pages.
+        // reader across pages, and an open entry editor closes with the page.
         self.tab = MediaTab::Overview;
+        self.editor.dismiss();
         match id.trim().parse::<u32>() {
             Ok(raw) => {
                 let id = MediaId(raw);
@@ -340,6 +369,81 @@ impl MediaView {
             });
         });
         self.save_watch = Some(subscription);
+    }
+
+    // ------------------------------------------------------- list editor
+
+    /// Whether the list-entry editor holds an entry or draft open.
+    pub fn is_editing_entry(&self) -> bool {
+        self.editor.is_editing()
+    }
+
+    /// The progress/chapters field of the open editor, for the harness.
+    pub fn editing_progress(&self) -> Option<Entity<Input>> {
+        self.editor.editing_progress()
+    }
+
+    /// The volumes field of the open editor (manga only), for the harness.
+    pub fn editing_volumes(&self) -> Option<Entity<Input>> {
+        self.editor.editing_volumes()
+    }
+
+    /// The score field of the open editor, for the harness.
+    pub fn editing_score(&self) -> Option<Entity<Input>> {
+        self.editor.editing_score()
+    }
+
+    /// Opens the list-entry editor for the media on screen without touching
+    /// focus — for callers with no window. A media already on the viewer's
+    /// list edits that entry; otherwise a new `Planning` draft is prepared.
+    pub fn begin_entry_edit(&mut self, cx: &mut Context<Self>) {
+        if self.editor.is_editing() {
+            return;
+        }
+        let Some(id) = self.parsed else {
+            return;
+        };
+        let Some(media) = self.details.read(cx).media(id) else {
+            return;
+        };
+        let existing = {
+            let library = self.library.read(cx);
+            let existing = library.entry(media.id).cloned();
+            let list_names = library.custom_list_names(cx);
+            let baseline = existing
+                .is_none()
+                .then(|| library.new_entry_baseline(&media, cx));
+            (existing, list_names, baseline)
+        };
+        let (existing, list_names, baseline) = existing;
+        match (existing, baseline) {
+            (Some(entry), _) => {
+                entry_editor::open_existing(self, media.id, &entry, list_names, cx);
+            }
+            (None, Some(baseline)) => {
+                entry_editor::open_create(self, &media, &baseline, list_names, cx);
+            }
+            (None, None) => return,
+        }
+        cx.notify();
+    }
+
+    /// Opens the list-entry editor for the media on screen and takes focus —
+    /// the "Add to List" / "Edit Entry" buttons and the editor harness.
+    pub fn edit_entry(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.editor.is_editing() {
+            return;
+        }
+        self.begin_entry_edit(cx);
+        if self.editor.is_editing() {
+            self.editor.enter_focus(window, cx);
+        }
+    }
+
+    /// Commits the open editor: a create for a media not on the list yet, an
+    /// update for an existing entry. Validation failures hold the modal open.
+    pub fn commit_entry(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        entry_editor::commit_editor(self, window, cx);
     }
 
     // ------------------------------------------------------------- page
@@ -648,21 +752,35 @@ impl MediaView {
     }
 
     /// The viewer's own entry panel: what their list says about this media,
-    /// a quick one-more step, and the way back to the list page. Without an
-    /// entry the panel says so — adding one from here waits for the
-    /// library's create path, which does not exist yet.
+    /// a quick one-more step, the entry editor, and the way back to the list
+    /// page. Without an entry the panel offers "Add to List", which opens the
+    /// shared editor over a new `Planning` draft.
     fn entry_panel(&self, media: &Media, cx: &Context<Self>) -> AnyElement {
         let theme = *cx.theme();
         let pad = theme.metrics.pad;
         let library = Library::for_kind(cx, state_kind(self.kind));
         let Some(entry) = library.read(cx).entry(media.id).cloned() else {
+            let ready = matches!(library.read(cx).state(), LibraryState::Ready);
             return div()
                 .flex()
+                .flex_wrap()
                 .items_center()
+                .self_start()
                 .min_w_0()
-                .text_size(theme.text(Text::Small))
-                .text_color(theme.muted_foreground)
-                .child("Not on your list.")
+                .gap(pad)
+                .child(
+                    div()
+                        .text_size(theme.text(Text::Small))
+                        .text_color(theme.muted_foreground)
+                        .child("Not on your list."),
+                )
+                .child(
+                    Button::new("media-add-to-list")
+                        .primary()
+                        .label("Add to List")
+                        .disabled(!ready)
+                        .on_click(cx.listener(|this, _, window, cx| this.edit_entry(window, cx))),
+                )
                 .into_any_element();
         };
 
@@ -760,6 +878,13 @@ impl MediaView {
                 )
             })
             .child(
+                Button::new("media-edit-entry")
+                    .secondary()
+                    .small()
+                    .label("Edit Entry")
+                    .on_click(cx.listener(|this, _, window, cx| this.edit_entry(window, cx))),
+            )
+            .child(
                 Button::new("media-entry-library")
                     .secondary()
                     .small()
@@ -854,8 +979,8 @@ impl MediaView {
     /// name and role with the selected language's voice actor — name,
     /// language and square portrait — on the right. Manga rows carry no
     /// voice-actor column, and the Japanese/English toggle only appears while
-    /// at least one character has an English actor. The rows are
-    /// informational: no character page exists to open yet.
+    /// at least one character has an English actor. A character row opens its
+    /// character page; a voice actor on the right opens their staff page.
     fn characters_section(
         &self,
         media: &Media,
@@ -912,6 +1037,7 @@ impl MediaView {
                     })
                     .flatten();
                 let credit = actor.map(|actor| CharacterCredit {
+                    staff_id: actor.id,
                     name: actor
                         .name
                         .full
@@ -928,6 +1054,7 @@ impl MediaView {
                 });
                 character_row(
                     ("media-character", index),
+                    edge.character.id,
                     edge.character
                         .image
                         .large
@@ -984,6 +1111,7 @@ impl MediaView {
             .map(|(index, edge)| {
                 person_tile(
                     ("media-staff", index),
+                    edge.staff.id,
                     edge.staff
                         .image
                         .large
@@ -999,7 +1127,6 @@ impl MediaView {
                         .clone()
                         .filter(|role| !role.is_empty())
                         .unwrap_or_else(|| "Staff".to_owned()),
-                    None,
                     width,
                     cx,
                 )
@@ -1364,24 +1491,38 @@ fn chip(text: impl Into<SharedString>, tint: Option<gpui::Hsla>, cx: &App) -> An
         .into_any_element()
 }
 
-/// One person tile of a shelf: a portrait, a name, a role and an optional
-/// third line (the voice actor).
+/// One person tile of a shelf: a portrait, a name and a role. Clicking the
+/// tile opens the staff page.
 fn person_tile(
     id: (&'static str, usize),
+    staff_id: u32,
     image: Option<SharedString>,
     name: String,
     role: String,
-    line: Option<String>,
     width: Pixels,
     cx: &App,
 ) -> AnyElement {
     let theme = *cx.theme();
     let pad = theme.metrics.pad;
+    let label = format!("Open {name}");
+    let destination_id = staff_id.to_string();
     div()
+        .id(id)
+        .role(Role::Button)
+        .aria_label(label)
         .flex()
         .flex_col()
         .flex_none()
         .w(width)
+        .rounded(theme.radius)
+        .cursor_pointer()
+        .hover(move |style| style.bg(theme.table_hover))
+        .on_click(move |_, _, cx| {
+            navigate(
+                Destination::Staff(SharedString::from(destination_id.clone())),
+                cx,
+            )
+        })
         .gap(pad / 4.)
         .child(
             Artwork::new(image)
@@ -1406,19 +1547,12 @@ fn person_tile(
                 .text_color(theme.muted_foreground)
                 .child(role),
         )
-        .children(line.map(|line| {
-            div()
-                .min_w_0()
-                .truncate()
-                .text_size(theme.text(Text::Tiny))
-                .text_color(theme.muted_foreground)
-                .child(line)
-        }))
         .into_any_element()
 }
 
 /// The voice actor a character row credits for the chosen language.
 struct CharacterCredit {
+    staff_id: u32,
     name: String,
     image: Option<SharedString>,
     language: &'static str,
@@ -1427,9 +1561,11 @@ struct CharacterCredit {
 /// One row of the Characters grid: the character's square portrait, name
 /// over role, then — when the chosen language credits one — the voice
 /// actor's name over the language and their square portrait on the right.
-/// Non-interactive: there is no character page to open yet.
+/// Clicking the row opens the character page; clicking the voice actor opens
+/// their staff page.
 fn character_row(
     id: (&'static str, usize),
+    character_id: u32,
     image: Option<SharedString>,
     name: String,
     role: &'static str,
@@ -1439,9 +1575,13 @@ fn character_row(
     let theme = *cx.theme();
     let pad = theme.metrics.pad;
     let thumb = theme.metrics.control * 2.;
+    let label = format!("Open {name}");
+    let destination_id = character_id.to_string();
 
     let mut row = div()
         .id(id)
+        .role(Role::Button)
+        .aria_label(label)
         .flex()
         .items_center()
         .min_w_0()
@@ -1449,6 +1589,14 @@ fn character_row(
         .p(pad)
         .rounded(theme.radius)
         .bg(theme.muted)
+        .cursor_pointer()
+        .hover(move |style| style.bg(theme.table_hover))
+        .on_click(move |_, _, cx| {
+            navigate(
+                Destination::Character(SharedString::from(destination_id.clone())),
+                cx,
+            )
+        })
         .child(
             Artwork::new(image)
                 .id(("media-character-image", id.1))
@@ -1484,7 +1632,23 @@ fn character_row(
         );
 
     if let Some(credit) = credit {
-        row = row
+        let staff_id = credit.staff_id.to_string();
+        let label = format!("Open {}", credit.name);
+        let va = div()
+            .id(("media-character-va-block", id.1))
+            .role(Role::Button)
+            .aria_label(label)
+            .flex()
+            .items_center()
+            .min_w_0()
+            .gap(pad)
+            .rounded(theme.radius)
+            .cursor_pointer()
+            .hover(move |style| style.bg(theme.table_hover))
+            .on_click(move |_, _, cx| {
+                cx.stop_propagation();
+                navigate(Destination::Staff(SharedString::from(staff_id.clone())), cx);
+            })
             .child(
                 div()
                     .flex()
@@ -1521,6 +1685,7 @@ fn character_row(
                     .fallback(icons::path("icons/user.svg"))
                     .flex_none(),
             );
+        row = row.child(va);
     }
 
     row.into_any_element()
@@ -1726,9 +1891,15 @@ fn tag_text(tag: &MediaTag) -> SharedString {
     }
 }
 
-/// The tint an adult tag marks itself with; `None` keeps the plain pill.
+/// The tint a tag marks itself with: a spoiler tag wears the error-red
+/// shade, an adult tag the warning tint, and a plain tag keeps the plain
+/// pill.
 fn tag_tint(tag: &MediaTag, theme: &Theme) -> Option<gpui::Hsla> {
-    tag.is_adult.then_some(theme.status_warning)
+    if tag.is_media_spoiler || tag.is_general_spoiler {
+        Some(theme.status_error)
+    } else {
+        tag.is_adult.then_some(theme.status_warning)
+    }
 }
 
 /// The external links: one row per link, opening in the browser.
@@ -2202,6 +2373,11 @@ impl Render for MediaView {
             self.loading_page(content_w, cx)
         };
 
+        let editor = self
+            .editor
+            .is_editing()
+            .then(|| entry_editor::editor_modal(self, window, cx));
+
         div()
             .id("media-screen")
             .role(Role::Main)
@@ -2219,6 +2395,7 @@ impl Render for MediaView {
             .pt(theme.metrics.pad * 1.5)
             .pb(theme.metrics.pad * 3.)
             .child(body)
+            .children(editor)
     }
 }
 

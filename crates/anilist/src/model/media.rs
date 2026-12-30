@@ -26,7 +26,7 @@ impl MediaKind {
 }
 
 /// Release format. `Unknown` covers values added after this crate shipped.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum MediaFormat {
     Tv,
     TvShort,
@@ -38,6 +38,7 @@ pub enum MediaFormat {
     Manga,
     Novel,
     OneShot,
+    #[default]
     Unknown,
 }
 
@@ -117,11 +118,12 @@ pub enum MediaRelation {
 }
 
 /// Character importance in a media entry.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CharacterRole {
     Main,
     Supporting,
     Background,
+    #[default]
     Unknown,
 }
 
@@ -170,6 +172,9 @@ pub struct CharacterName {
     pub full: Option<String>,
     pub native: Option<String>,
     pub user_preferred: Option<String>,
+    /// Alternative names (aliases), tolerant of a missing list.
+    #[serde(default)]
+    pub alternative: Vec<String>,
 }
 
 /// Character image variants.

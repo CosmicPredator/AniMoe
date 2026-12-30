@@ -149,6 +149,24 @@ pub struct Setup {
     /// The details body [`MediaStub::Seeded`] answers with; `None` selects
     /// the bundled `testkit_media.json` fixture.
     pub media_body: Option<String>,
+    /// The `query Character` detail body; `None` selects the bundled
+    /// `testkit_character.json` fixture.
+    pub character_body: Option<String>,
+    /// The `query Staff` detail body; `None` selects the bundled
+    /// `testkit_staff.json` fixture.
+    pub staff_body: Option<String>,
+    /// The `query User` profile body; `None` selects the bundled
+    /// `testkit_user.json` fixture.
+    pub user_body: Option<String>,
+    /// The `query CharacterSearch` body; `None` selects the bundled
+    /// `testkit_character_search.json` fixture.
+    pub character_search_body: Option<String>,
+    /// The `query StaffSearch` body; `None` selects the bundled
+    /// `testkit_staff_search.json` fixture.
+    pub staff_search_body: Option<String>,
+    /// The `query UserSearch` body; `None` selects the bundled
+    /// `testkit_user_search.json` fixture.
+    pub user_search_body: Option<String>,
     /// The body a VLC `requests/status.xml` GET is answered with while set —
     /// the tracker's one non-AniList GET, routed through the stub's `get`.
     /// `None` leaves `get` unsupported, as before.
@@ -176,6 +194,12 @@ impl Default for Setup {
             collection_body: None,
             manga_collection_body: None,
             media_body: None,
+            character_body: None,
+            staff_body: None,
+            user_body: None,
+            character_search_body: None,
+            staff_search_body: None,
+            user_search_body: None,
             vlc_body: None,
             dir: None,
         }
@@ -200,6 +224,18 @@ struct StubConfig {
     trending_body: Option<String>,
     /// The `query Search` answer; `None` selects the seeded fixture.
     search_body: Option<String>,
+    /// The `query Character` detail answer; `None` selects the bundled fixture.
+    character_body: Option<String>,
+    /// The `query Staff` detail answer; `None` selects the bundled fixture.
+    staff_body: Option<String>,
+    /// The `query User` profile answer; `None` selects the bundled fixture.
+    user_body: Option<String>,
+    /// The `query CharacterSearch` answer; `None` selects the bundled fixture.
+    character_search_body: Option<String>,
+    /// The `query StaffSearch` answer; `None` selects the bundled fixture.
+    staff_search_body: Option<String>,
+    /// The `query UserSearch` answer; `None` selects the bundled fixture.
+    user_search_body: Option<String>,
     /// The VLC `status.xml` body, when the harness set one.
     vlc_body: Option<String>,
     /// The ids the stub's `ToggleLike` has toggled on, so a like followed
@@ -324,6 +360,54 @@ impl Fixture {
         }
     }
 
+    /// Sets the `query Character` detail answer body; `None` returns the
+    /// stub to its bundled `testkit_character.json` fixture.
+    pub fn set_character_body(&self, body: Option<String>) {
+        if let Ok(mut config) = self.stub.lock() {
+            config.character_body = body;
+        }
+    }
+
+    /// Sets the `query Staff` detail answer body; `None` returns the stub to
+    /// its bundled `testkit_staff.json` fixture.
+    pub fn set_staff_body(&self, body: Option<String>) {
+        if let Ok(mut config) = self.stub.lock() {
+            config.staff_body = body;
+        }
+    }
+
+    /// Sets the `query User` profile answer body; `None` returns the stub to
+    /// its bundled `testkit_user.json` fixture.
+    pub fn set_user_body(&self, body: Option<String>) {
+        if let Ok(mut config) = self.stub.lock() {
+            config.user_body = body;
+        }
+    }
+
+    /// Sets the `query CharacterSearch` answer body; `None` returns the stub
+    /// to its bundled `testkit_character_search.json` fixture.
+    pub fn set_character_search_body(&self, body: Option<String>) {
+        if let Ok(mut config) = self.stub.lock() {
+            config.character_search_body = body;
+        }
+    }
+
+    /// Sets the `query StaffSearch` answer body; `None` returns the stub to
+    /// its bundled `testkit_staff_search.json` fixture.
+    pub fn set_staff_search_body(&self, body: Option<String>) {
+        if let Ok(mut config) = self.stub.lock() {
+            config.staff_search_body = body;
+        }
+    }
+
+    /// Sets the `query UserSearch` answer body; `None` returns the stub to
+    /// its bundled `testkit_user_search.json` fixture.
+    pub fn set_user_search_body(&self, body: Option<String>) {
+        if let Ok(mut config) = self.stub.lock() {
+            config.user_search_body = body;
+        }
+    }
+
     /// Sets the VLC `status.xml` body the stub's `get` answers with; `None`
     /// returns `get` to "unsupported", so the tracker reads VLC as off.
     pub fn set_vlc_body(&self, body: Option<String>) {
@@ -444,6 +528,12 @@ fn build(cx: &mut App, dir: Dir, setup: Setup) -> Fixture {
         activity_body: None,
         trending_body: None,
         search_body: None,
+        character_body: setup.character_body,
+        staff_body: setup.staff_body,
+        user_body: setup.user_body,
+        character_search_body: setup.character_search_body,
+        staff_search_body: setup.staff_search_body,
+        user_search_body: setup.user_search_body,
         vlc_body: setup.vlc_body,
         liked_activities: std::collections::HashSet::from([12]),
         like_error: false,
@@ -579,6 +669,28 @@ const SEEDED_COLLECTION_BODY: &str = include_str!("testkit_collection.json");
 /// (banner, countdown, trailer, tags with ranks, characters with Japanese
 /// voice actors, staff, relations, external links).
 const SEEDED_MEDIA_BODY: &str = include_str!("testkit_media.json");
+
+/// The bundled seeded character detail: [`testkit_character.json`], with
+/// media appearances and Japanese/English voice actors.
+const SEEDED_CHARACTER_BODY: &str = include_str!("testkit_character.json");
+
+/// The bundled seeded staff detail: [`testkit_staff.json`], with staff
+/// media credits and voiced character credits.
+const SEEDED_STAFF_BODY: &str = include_str!("testkit_staff.json");
+
+/// The bundled seeded user profile: [`testkit_user.json`], with the
+/// expanded selection (statistics breakdowns, favourite characters/staff,
+/// donation fields and timestamps).
+const SEEDED_USER_BODY: &str = include_str!("testkit_user.json");
+
+/// The bundled seeded character search page: [`testkit_character_search.json`].
+const SEEDED_CHARACTER_SEARCH_BODY: &str = include_str!("testkit_character_search.json");
+
+/// The bundled seeded staff search page: [`testkit_staff_search.json`].
+const SEEDED_STAFF_SEARCH_BODY: &str = include_str!("testkit_staff_search.json");
+
+/// The bundled seeded user search page: [`testkit_user_search.json`].
+const SEEDED_USER_SEARCH_BODY: &str = include_str!("testkit_user_search.json");
 
 /// The bundled seeded media activity: [`testkit_media_activity.json`], the
 /// list activities the Social tab shows for the seeded media.
@@ -830,6 +942,12 @@ struct StubSnapshot {
     activity_body: Option<String>,
     trending_body: Option<String>,
     search_body: Option<String>,
+    character_body: Option<String>,
+    staff_body: Option<String>,
+    user_body: Option<String>,
+    character_search_body: Option<String>,
+    staff_search_body: Option<String>,
+    user_search_body: Option<String>,
 }
 
 fn snapshot(stub: &Mutex<StubConfig>) -> Option<StubSnapshot> {
@@ -845,6 +963,12 @@ fn snapshot(stub: &Mutex<StubConfig>) -> Option<StubSnapshot> {
         activity_body: config.activity_body.clone(),
         trending_body: config.trending_body.clone(),
         search_body: config.search_body.clone(),
+        character_body: config.character_body.clone(),
+        staff_body: config.staff_body.clone(),
+        user_body: config.user_body.clone(),
+        character_search_body: config.character_search_body.clone(),
+        staff_search_body: config.staff_search_body.clone(),
+        user_search_body: config.user_search_body.clone(),
     })
 }
 
@@ -892,6 +1016,12 @@ impl StubTransport {
             activity_body,
             trending_body,
             search_body,
+            character_body,
+            staff_body,
+            user_body,
+            character_search_body,
+            staff_search_body,
+            user_search_body,
         } = config;
         match network {
             NetworkStub::Unreachable => return Err(connect_error()),
@@ -959,6 +1089,45 @@ impl StubTransport {
         }
         if query.contains("query Search") {
             return Ok(response(200, &search_body.unwrap_or_else(seed_search_body)));
+        }
+        // People searches before the detail queries: `query CharacterSearch`
+        // and `query StaffSearch` share a prefix with `query Character(` and
+        // `query Staff(`; likewise `query UserSearch` with `query User(`.
+        if query.contains("query CharacterSearch") {
+            return Ok(response(
+                200,
+                &character_search_body.unwrap_or_else(|| SEEDED_CHARACTER_SEARCH_BODY.to_owned()),
+            ));
+        }
+        if query.contains("query StaffSearch") {
+            return Ok(response(
+                200,
+                &staff_search_body.unwrap_or_else(|| SEEDED_STAFF_SEARCH_BODY.to_owned()),
+            ));
+        }
+        if query.contains("query UserSearch") {
+            return Ok(response(
+                200,
+                &user_search_body.unwrap_or_else(|| SEEDED_USER_SEARCH_BODY.to_owned()),
+            ));
+        }
+        if query.contains("query Character(") {
+            return Ok(response(
+                200,
+                &character_body.unwrap_or_else(|| SEEDED_CHARACTER_BODY.to_owned()),
+            ));
+        }
+        if query.contains("query Staff(") {
+            return Ok(response(
+                200,
+                &staff_body.unwrap_or_else(|| SEEDED_STAFF_BODY.to_owned()),
+            ));
+        }
+        if query.contains("query User(") {
+            return Ok(response(
+                200,
+                &user_body.unwrap_or_else(|| SEEDED_USER_BODY.to_owned()),
+            ));
         }
         if query.contains("query MediaActivity") {
             return Ok(response(200, SEEDED_MEDIA_ACTIVITY_BODY));

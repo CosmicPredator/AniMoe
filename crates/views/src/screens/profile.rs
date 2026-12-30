@@ -18,8 +18,9 @@ use gpui::{
 };
 use router::{Destination, MediaKind, navigate};
 use state::{
-    Activity, ME, Media, MediaFormat, MediaListStatus, Profile, ProfileEvent, ProfilePage,
-    ProfileState, Session, StatBlock, StatusCount, User,
+    Activity, CharacterName, CharacterSummary, ME, Media, MediaFormat, MediaListStatus, Profile,
+    ProfileEvent, ProfilePage, ProfileState, Score, Session, StaffName, StaffSummary, StatBlock,
+    StatusCount, User,
 };
 use ui::{
     ActiveTheme as _, Artwork, Avatar, Badge, Button, Card, Label, Scrollbar, Scroller, Skeleton,
@@ -27,6 +28,7 @@ use ui::{
 };
 
 use crate::chrome::{Chrome, ToastStack, toasts::ToastRequest};
+use crate::shared::date::calendar_date;
 use crate::shared::markdown::Markdown;
 use crate::shared::media_card::MediaCard;
 use crate::shared::status::Status;
@@ -38,6 +40,9 @@ const FAVOURITES_SHOWN: usize = 8;
 const ACTIVITY_SHOWN: usize = 8;
 /// The cards a shelf lays out while it is still loading.
 const PENDING: usize = 6;
+/// How many entries each statistics breakdown panel lists; the API keeps many,
+/// the page shows the head of each ranking.
+const BREAKDOWN_SHOWN: usize = 6;
 
 /// The fallback glyphs the hero and the failure page stand in with.
 const AVATAR_FALLBACK: &str = "icons/user-round.svg";
@@ -230,6 +235,12 @@ impl ProfileView {
                 }),
         );
 
+        let donation = donator_label(user);
+        let member_since = user
+            .created_at
+            .map(|stamp| format!("Member since {}", calendar_date(stamp)));
+        let has_meta = donation.is_some() || member_since.is_some();
+
         div()
             .flex()
             .flex_col()
@@ -277,7 +288,25 @@ impl ProfileView {
                             )
                             .children(follow.map(|button| div().flex_none().child(button)))
                             .child(badge_row),
-                    ),
+                    )
+                    .when(has_meta, |column| {
+                        column.child(
+                            div()
+                                .flex()
+                                .flex_wrap()
+                                .items_center()
+                                .gap_2()
+                                .when_some(donation, |line, label| line.child(Badge::text(label)))
+                                .when_some(member_since, |line, text| {
+                                    line.child(
+                                        Label::new(text)
+                                            .spoken("profile-member-since")
+                                            .text_size(theme.text(Text::Small))
+                                            .text_color(theme.muted_foreground),
+                                    )
+                                }),
+                        )
+                    }),
             )
             .into_any_element()
     }
@@ -289,20 +318,27 @@ impl ProfileView {
         let groups: Vec<AnyElement> = [
             (
                 "Anime",
+                "anime",
                 "profile-stats-anime",
                 "Episodes watched",
                 "Days watched",
             ),
-            ("Manga", "profile-stats-manga", "Chapters read", "Days read"),
+            (
+                "Manga",
+                "manga",
+                "profile-stats-manga",
+                "Chapters read",
+                "Days read",
+            ),
         ]
         .into_iter()
-        .filter_map(|(kind, id, progress_label, days_label)| {
-            let block = user.statistics.as_ref().and_then(|stats| match kind {
-                "Anime" => stats.anime.as_ref(),
+        .filter_map(|(kind, key, id, progress_label, days_label)| {
+            let block = user.statistics.as_ref().and_then(|stats| match key {
+                "anime" => stats.anime.as_ref(),
                 _ => stats.manga.as_ref(),
             })?;
-            let progress = match kind {
-                "Anime" => block.episodes_watched,
+            let progress = match key {
+                "anime" => block.episodes_watched,
                 _ => block.chapters_read,
             };
             Some(
@@ -314,6 +350,7 @@ impl ProfileView {
                     .child(Label::new(kind).title().heading(id, 2))
                     .child(self.stat_tiles(cx, progress_label, days_label, progress, block))
                     .child(self.status_breakdown(&block.statuses, cx))
+                    .child(self.stat_breakdown(block, key, cx))
                     .into_any_element(),
             )
         })
@@ -426,6 +463,206 @@ impl ProfileView {
             .into_any_element()
     }
 
+    /// The block's richer rankings: one compact panel per non-empty breakdown,
+    /// capped at [`BREAKDOWN_SHOWN`]. A kind with no breakdown data renders
+    /// nothing rather than an empty grid.
+    fn stat_breakdown(
+        &self,
+        block: &StatBlock,
+        kind: &'static str,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let theme = *cx.theme();
+        let format = state::score_format(cx);
+        let mut sections: Vec<(&'static str, &'static str, Vec<StatEntry>)> = Vec::new();
+        let mut add = |title: &'static str, key: &'static str, entries: Vec<StatEntry>| {
+            if !entries.is_empty() {
+                sections.push((title, key, entries));
+            }
+        };
+
+        add(
+            "Top genres",
+            "genres",
+            block
+                .genres
+                .iter()
+                .take(BREAKDOWN_SHOWN)
+                .map(|entry| StatEntry {
+                    label: non_empty(&entry.genre, "Unknown genre"),
+                    count: entry.count,
+                    mean_score: entry.mean_score,
+                    staff_id: None,
+                })
+                .collect(),
+        );
+        add(
+            "Top tags",
+            "tags",
+            block
+                .tags
+                .iter()
+                .take(BREAKDOWN_SHOWN)
+                .map(|entry| StatEntry {
+                    label: non_empty(&entry.tag, "Unknown tag"),
+                    count: entry.count,
+                    mean_score: entry.mean_score,
+                    staff_id: None,
+                })
+                .collect(),
+        );
+        add(
+            "Top voice actors",
+            "voice-actors",
+            block
+                .voice_actors
+                .iter()
+                .take(BREAKDOWN_SHOWN)
+                .map(|entry| StatEntry {
+                    label: staff_name(&entry.voice_actor_name),
+                    count: entry.count,
+                    mean_score: entry.mean_score,
+                    staff_id: entry
+                        .voice_actor_id
+                        .map(|id| SharedString::from(id.get().to_string())),
+                })
+                .collect(),
+        );
+        add(
+            "Studios",
+            "studios",
+            block
+                .studios
+                .iter()
+                .take(BREAKDOWN_SHOWN)
+                .map(|entry| StatEntry {
+                    label: non_empty(&entry.studio_name, "Unknown studio"),
+                    count: entry.count,
+                    mean_score: entry.mean_score,
+                    staff_id: None,
+                })
+                .collect(),
+        );
+        add(
+            "Staff",
+            "staff",
+            block
+                .staff
+                .iter()
+                .take(BREAKDOWN_SHOWN)
+                .map(|entry| StatEntry {
+                    label: staff_name(&entry.staff_name),
+                    count: entry.count,
+                    mean_score: entry.mean_score,
+                    staff_id: entry
+                        .staff_id
+                        .map(|id| SharedString::from(id.get().to_string())),
+                })
+                .collect(),
+        );
+        add(
+            "Formats",
+            "formats",
+            block
+                .formats
+                .iter()
+                .take(BREAKDOWN_SHOWN)
+                .map(|entry| StatEntry {
+                    label: SharedString::from(format_name(entry.format)),
+                    count: entry.count,
+                    mean_score: entry.mean_score,
+                    staff_id: None,
+                })
+                .collect(),
+        );
+        add(
+            "Scores",
+            "scores",
+            block
+                .scores
+                .iter()
+                .take(BREAKDOWN_SHOWN)
+                .map(|entry| StatEntry {
+                    label: match entry.score {
+                        Some(score) => {
+                            SharedString::from(state::score_label(format, Score(f32::from(score))))
+                        }
+                        None => SharedString::from("Unscored"),
+                    },
+                    count: entry.count,
+                    mean_score: entry.mean_score,
+                    staff_id: None,
+                })
+                .collect(),
+        );
+        add(
+            "Release years",
+            "release-years",
+            block
+                .release_years
+                .iter()
+                .take(BREAKDOWN_SHOWN)
+                .map(|entry| StatEntry {
+                    label: match entry.release_year {
+                        Some(year) => SharedString::from(year.to_string()),
+                        None => SharedString::from("Unknown year"),
+                    },
+                    count: entry.count,
+                    mean_score: entry.mean_score,
+                    staff_id: None,
+                })
+                .collect(),
+        );
+        add(
+            "Start years",
+            "start-years",
+            block
+                .start_years
+                .iter()
+                .take(BREAKDOWN_SHOWN)
+                .map(|entry| StatEntry {
+                    label: match entry.start_year {
+                        Some(year) => SharedString::from(year.to_string()),
+                        None => SharedString::from("Unknown year"),
+                    },
+                    count: entry.count,
+                    mean_score: entry.mean_score,
+                    staff_id: None,
+                })
+                .collect(),
+        );
+        add(
+            "Lengths",
+            "lengths",
+            block
+                .lengths
+                .iter()
+                .take(BREAKDOWN_SHOWN)
+                .map(|entry| StatEntry {
+                    label: non_empty(&entry.length, "Unknown length"),
+                    count: entry.count,
+                    mean_score: entry.mean_score,
+                    staff_id: None,
+                })
+                .collect(),
+        );
+
+        let panels: Vec<AnyElement> = sections
+            .into_iter()
+            .map(|(title, key, entries)| stat_panel(kind, key, title, entries, cx))
+            .collect();
+        if panels.is_empty() {
+            return div().into_any_element();
+        }
+        div()
+            .flex()
+            .flex_wrap()
+            .w_full()
+            .gap(theme.metrics.pad * 2.)
+            .children(panels)
+            .into_any_element()
+    }
+
     /// The favourite shelves: one wrap row of media cards per kind, a card
     /// click opening the media page. A user without favourites for a kind
     /// gets no row; a user without any gets one quiet line.
@@ -433,7 +670,8 @@ impl ProfileView {
         let theme = *cx.theme();
         let poster = theme.metrics.poster;
         let gap = theme.metrics.pad * 2.;
-        let shelves: Vec<AnyElement> = [
+        let mut shelves: Vec<AnyElement> = Vec::new();
+        for (kind, label, id) in [
             (
                 MediaKind::Anime,
                 "Favourite anime",
@@ -444,9 +682,7 @@ impl ProfileView {
                 "Favourite manga",
                 "profile-favourites-manga",
             ),
-        ]
-        .into_iter()
-        .filter_map(|(kind, label, id)| {
+        ] {
             let listed: Vec<&Media> = user
                 .favourites
                 .iter()
@@ -454,9 +690,9 @@ impl ProfileView {
                 .take(FAVOURITES_SHOWN)
                 .collect();
             if listed.is_empty() {
-                return None;
+                continue;
             }
-            Some(
+            shelves.push(
                 div()
                     .flex()
                     .flex_col()
@@ -486,9 +722,107 @@ impl ProfileView {
                             })),
                     )
                     .into_any_element(),
-            )
-        })
-        .collect();
+            );
+        }
+
+        let characters: Vec<&CharacterSummary> = user
+            .favourite_characters
+            .iter()
+            .take(FAVOURITES_SHOWN)
+            .collect();
+        if !characters.is_empty() {
+            shelves.push(
+                div()
+                    .flex()
+                    .flex_col()
+                    .w_full()
+                    .gap(theme.metrics.pad)
+                    .child(
+                        Label::new("Favourite characters")
+                            .eyebrow()
+                            .heading("profile-favourites-characters", 3),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .w_full()
+                            .gap_x(gap)
+                            .gap_y(theme.metrics.pad)
+                            .children(characters.iter().enumerate().map(|(index, character)| {
+                                let name = character_name(&character.name);
+                                let character_id = character.id.get().to_string();
+                                Card::new(("profile-character-favourite", index), name)
+                                    .tile(poster)
+                                    .cover(
+                                        character
+                                            .image
+                                            .large
+                                            .clone()
+                                            .or_else(|| character.image.medium.clone()),
+                                    )
+                                    .fallback(icons::path(AVATAR_FALLBACK))
+                                    .press(move |_, _, cx| {
+                                        navigate(
+                                            Destination::Character(character_id.clone().into()),
+                                            cx,
+                                        )
+                                    })
+                            })),
+                    )
+                    .into_any_element(),
+            );
+        }
+
+        let staff: Vec<&StaffSummary> =
+            user.favourite_staff.iter().take(FAVOURITES_SHOWN).collect();
+        if !staff.is_empty() {
+            shelves.push(
+                div()
+                    .flex()
+                    .flex_col()
+                    .w_full()
+                    .gap(theme.metrics.pad)
+                    .child(
+                        Label::new("Favourite staff")
+                            .eyebrow()
+                            .heading("profile-favourites-staff", 3),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .w_full()
+                            .gap_x(gap)
+                            .gap_y(theme.metrics.pad)
+                            .children(staff.iter().enumerate().map(|(index, person)| {
+                                let name = staff_name(&person.name);
+                                let staff_id = person.id.get().to_string();
+                                let mut card = Card::new(("profile-staff-favourite", index), name)
+                                    .tile(poster)
+                                    .cover(
+                                        person
+                                            .image
+                                            .large
+                                            .clone()
+                                            .or_else(|| person.image.medium.clone()),
+                                    )
+                                    .fallback(icons::path(AVATAR_FALLBACK));
+                                if let Some(subtitle) = staff_subtitle(person) {
+                                    card = card.meta(
+                                        Label::new(subtitle)
+                                            .text_size(theme.text(Text::Tiny))
+                                            .text_color(theme.muted_foreground),
+                                    );
+                                }
+                                card.press(move |_, _, cx| {
+                                    navigate(Destination::Staff(staff_id.clone().into()), cx)
+                                })
+                            })),
+                    )
+                    .into_any_element(),
+            );
+        }
 
         div()
             .flex()
@@ -906,6 +1240,180 @@ fn created_at_of(entry: &Activity) -> u64 {
         | Activity::Message { created_at, .. } => *created_at,
         Activity::Unknown => 0,
     }
+}
+
+/// The hero's donation badge, when the account is a donator. A tier of zero
+/// means the account is not a donator, even when the API echoes a badge.
+fn donator_label(user: &User) -> Option<SharedString> {
+    if user.donator_tier == Some(0) {
+        return None;
+    }
+    let badge = user
+        .donator_badge
+        .as_deref()
+        .map(str::trim)
+        .filter(|badge| !badge.is_empty());
+    match (badge, user.donator_tier) {
+        (Some(badge), Some(tier)) => Some(SharedString::from(format!("{badge} · Tier {tier}"))),
+        (Some(badge), None) => Some(SharedString::from(badge)),
+        (None, Some(tier)) => Some(SharedString::from(format!("Donator tier {tier}"))),
+        (None, None) => None,
+    }
+}
+
+/// One row of a statistics breakdown panel.
+struct StatEntry {
+    label: SharedString,
+    count: u32,
+    mean_score: f32,
+    /// The staff page a clickable row opens, when the entry carries an id.
+    staff_id: Option<SharedString>,
+}
+
+/// One breakdown panel: a title over its capped, ranked rows. Rows with a
+/// known staff id open that staff member's page.
+fn stat_panel(
+    kind: &'static str,
+    key: &'static str,
+    title: &'static str,
+    entries: Vec<StatEntry>,
+    cx: &gpui::App,
+) -> AnyElement {
+    let theme = *cx.theme();
+    let rows = entries.into_iter().enumerate().map(|(index, entry)| {
+        let StatEntry {
+            label: name,
+            count,
+            mean_score,
+            staff_id,
+        } = entry;
+        let aria = staff_id
+            .as_ref()
+            .map(|_| SharedString::from(format!("Open {name}")));
+        let mut row = div()
+            .id(format!("profile-stat-{kind}-{key}-{index}"))
+            .flex()
+            .items_center()
+            .w_full()
+            .min_w_0()
+            .gap_2()
+            .px(theme.metrics.pad / 2.)
+            .py(theme.metrics.pad / 4.)
+            .rounded(theme.radius)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(theme.text(Text::Small))
+                    .child(name),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap_2()
+                    .font_features(tabular())
+                    .child(
+                        div()
+                            .text_size(theme.text(Text::Tiny))
+                            .text_color(theme.muted_foreground)
+                            .child(count.to_string()),
+                    )
+                    .when(mean_score > 0., |value| {
+                        value.child(
+                            div()
+                                .text_size(theme.text(Text::Small))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(format!("{mean_score:.1}")),
+                        )
+                    }),
+            );
+        if let Some(staff_id) = staff_id {
+            let destination = Destination::Staff(staff_id);
+            row = row
+                .role(Role::Button)
+                .aria_label(aria.unwrap_or_default())
+                .cursor_pointer()
+                .hover(|style| style.bg(theme.table_hover))
+                .on_click(move |_, _, cx| navigate(destination.clone(), cx));
+        }
+        row
+    });
+
+    div()
+        .flex()
+        .flex_1()
+        .flex_col()
+        .min_w(theme.metrics.poster * 1.75)
+        .gap(theme.metrics.pad / 2.)
+        .px(theme.metrics.pad * 1.5)
+        .py(theme.metrics.pad * 1.5)
+        .rounded(theme.radius)
+        .bg(theme.muted)
+        .child(
+            Label::new(title)
+                .eyebrow()
+                .heading(format!("profile-stat-{kind}-{key}-title"), 3),
+        )
+        .children(rows)
+        .into_any_element()
+}
+
+/// A trimmed non-empty string, or its fallback label.
+fn non_empty(value: &str, fallback: &'static str) -> SharedString {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        SharedString::from(fallback)
+    } else {
+        SharedString::from(trimmed)
+    }
+}
+
+/// A character's display name, best variant first, trimmed, with a fallback.
+fn character_name(name: &CharacterName) -> SharedString {
+    name.user_preferred
+        .as_deref()
+        .or(name.full.as_deref())
+        .or(name.native.as_deref())
+        .or_else(|| name.alternative.first().map(String::as_str))
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .map_or_else(|| SharedString::from("Unknown"), SharedString::from)
+}
+
+/// A staff member's display name, best variant first, trimmed, with a fallback.
+fn staff_name(name: &StaffName) -> SharedString {
+    name.user_preferred
+        .as_deref()
+        .or(name.full.as_deref())
+        .or(name.native.as_deref())
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .map_or_else(|| SharedString::from("Unknown"), SharedString::from)
+}
+
+/// A staff card's one-line subtitle: up to two occupations, or the language
+/// when no occupation is listed.
+fn staff_subtitle(person: &StaffSummary) -> Option<SharedString> {
+    let occupations: Vec<&str> = person
+        .primary_occupations
+        .iter()
+        .map(String::as_str)
+        .map(str::trim)
+        .filter(|occupation| !occupation.is_empty())
+        .take(2)
+        .collect();
+    if !occupations.is_empty() {
+        return Some(SharedString::from(occupations.join(" · ")));
+    }
+    person
+        .language_v2
+        .as_deref()
+        .map(str::trim)
+        .filter(|language| !language.is_empty())
+        .map(SharedString::from)
 }
 
 /// How long ago a unix stamp was, in words: `Just now`, `5m ago`, `3h ago`,

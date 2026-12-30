@@ -14,9 +14,14 @@ use crate::graph::activity::{
 };
 use crate::graph::list::{WireCollection, WireListEntry, WireListStatus, WireSaveEntryResponse};
 use crate::graph::media::{
-    WireCoverImage, WireMedia, WireMediaPage, WireMediaPageBlock, WireStaffConnection, WireTag,
+    WireCharacterName, WireCoverImage, WireMedia, WireMediaPage, WireMediaPageBlock, WirePageInfo,
+    WireStaffConnection, WireStaffName, WireTag,
 };
 use crate::graph::notify::{WireNotificationHeader, WireNotificationPage};
+use crate::graph::people::{
+    WireCharacter, WireCharacterPage, WireCharacterSummary, WireStaff, WireStaffPage,
+    WireStaffSummary, WireUserPage,
+};
 use crate::graph::scalar::custom_lists_from_json;
 use crate::graph::user::{
     WireFavourites, WireScoreFormat, WireTitleLanguage, WireUpdateUserResponse, WireUser,
@@ -26,7 +31,7 @@ use crate::model::activity::Activity;
 use crate::model::activity::ActivityLikeEcho;
 use crate::model::activity::UserSummary;
 use crate::model::airing::NextAiring;
-use crate::model::ids::{ActivityId, MediaId, UserId};
+use crate::model::ids::{ActivityId, CharacterId, MediaId, StaffId, UserId};
 use crate::model::list::{
     ListEntryMedia, ListEntryTag, MediaList, MediaListCollection, MediaListEntry, MediaListStatus,
     Score,
@@ -39,9 +44,14 @@ use crate::model::media::{
 };
 use crate::model::notify::{Notification, NotificationKind, NotificationPayload};
 use crate::model::paging::{Page, Paged};
+use crate::model::people::{
+    Character, CharacterMediaCredit, CharacterSummary, Staff as FullStaff, StaffCharacterCredit,
+    StaffMediaCredit, StaffSummary,
+};
 use crate::model::user::{
-    ScoreFormat, StatBlock, StatusCount, User, UserAvatar, UserStatistics, UserTitleLanguage,
-    Viewer, ViewerOptions,
+    FormatStat, GenreStat, LengthStat, ReleaseYearStat, ScoreFormat, ScoreStat, StaffStat,
+    StartYearStat, StatBlock, StatusCount, StudioStat, TagStat, User, UserAvatar, UserStatistics,
+    UserTitleLanguage, Viewer, ViewerOptions, VoiceActorStat,
 };
 
 /// Clamps a wire `Int` into `u32` (negatives become 0).
@@ -248,14 +258,7 @@ pub(crate) fn media_from_wire(wire: WireMedia) -> Media {
                         .unwrap_or(CharacterRole::Unknown),
                     character: crate::model::media::MediaCharacter {
                         id: MediaId::from_wire(node.id.unwrap_or(0)).get(),
-                        name: node
-                            .name
-                            .map(|name| CharacterName {
-                                full: name.full,
-                                native: name.native,
-                                user_preferred: name.user_preferred,
-                            })
-                            .unwrap_or_default(),
+                        name: node.name.map(character_name_from_wire).unwrap_or_default(),
                         image: node
                             .image
                             .map(|image| CharacterImage {
@@ -377,14 +380,7 @@ fn role_from_wire(wire: crate::graph::media::WireCharacterRole) -> CharacterRole
 fn staff_from_wire(wire: crate::graph::media::WireStaffNode) -> Staff {
     Staff {
         id: MediaId::from_wire(wire.id.unwrap_or(0)).get(),
-        name: wire
-            .name
-            .map(|name| StaffName {
-                full: name.full,
-                native: name.native,
-                user_preferred: name.user_preferred,
-            })
-            .unwrap_or_default(),
+        name: wire.name.map(staff_name_from_wire).unwrap_or_default(),
         image: wire
             .image
             .map(|image| StaffImage {
@@ -393,6 +389,249 @@ fn staff_from_wire(wire: crate::graph::media::WireStaffNode) -> Staff {
             })
             .unwrap_or_default(),
     }
+}
+
+fn character_name_from_wire(name: WireCharacterName) -> CharacterName {
+    CharacterName {
+        full: name.full,
+        native: name.native,
+        user_preferred: name.user_preferred,
+        alternative: name.alternative.unwrap_or_default(),
+    }
+}
+
+fn staff_name_from_wire(name: WireStaffName) -> StaffName {
+    StaffName {
+        full: name.full,
+        native: name.native,
+        user_preferred: name.user_preferred,
+    }
+}
+
+fn optional_fuzzy_date_from_wire(
+    wire: crate::graph::scalar::WireFuzzyDate,
+) -> Option<crate::model::date::FuzzyDate> {
+    let date = wire.to_model();
+    (date.year.is_some() || date.month.is_some() || date.day.is_some()).then_some(date)
+}
+
+/// Converts a wire character card (search, favourites, staff credits).
+pub(crate) fn character_summary_from_wire(wire: WireCharacterSummary) -> CharacterSummary {
+    CharacterSummary {
+        id: CharacterId::from_wire(wire.id.unwrap_or(0)),
+        name: wire.name.map(character_name_from_wire).unwrap_or_default(),
+        image: wire
+            .image
+            .map(|image| CharacterImage {
+                large: image.large,
+                medium: image.medium,
+            })
+            .unwrap_or_default(),
+        favourites: u32_from_wire(wire.favourites),
+        site_url: wire.site_url.unwrap_or_default(),
+    }
+}
+
+/// Converts a wire staff card (search, favourites, voice actor credits).
+pub(crate) fn staff_summary_from_wire(wire: WireStaffSummary) -> StaffSummary {
+    StaffSummary {
+        id: StaffId::from_wire(wire.id.unwrap_or(0)),
+        name: wire.name.map(staff_name_from_wire).unwrap_or_default(),
+        image: wire
+            .image
+            .map(|image| StaffImage {
+                large: image.large,
+                medium: image.medium,
+            })
+            .unwrap_or_default(),
+        language_v2: wire.language_v2,
+        primary_occupations: wire.primary_occupations.unwrap_or_default(),
+        favourites: u32_from_wire(wire.favourites),
+        site_url: wire.site_url.unwrap_or_default(),
+    }
+}
+
+/// Converts a full `Character(id:)` response node.
+pub(crate) fn character_from_wire(wire: WireCharacter) -> Character {
+    Character {
+        id: CharacterId::from_wire(wire.id.unwrap_or(0)),
+        name: wire.name.map(character_name_from_wire).unwrap_or_default(),
+        image: wire
+            .image
+            .map(|image| CharacterImage {
+                large: image.large,
+                medium: image.medium,
+            })
+            .unwrap_or_default(),
+        description: wire.description,
+        gender: wire.gender,
+        date_of_birth: wire.date_of_birth.and_then(optional_fuzzy_date_from_wire),
+        age: wire.age,
+        blood_type: wire.blood_type,
+        favourites: u32_from_wire(wire.favourites),
+        site_url: wire.site_url.unwrap_or_default(),
+        is_favourite: wire.is_favourite.unwrap_or(false),
+        media: wire
+            .media
+            .and_then(|connection| connection.edges)
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|edge| {
+                let node = edge.node?;
+                Some(CharacterMediaCredit {
+                    character_role: edge.character_role.map(role_from_wire).unwrap_or_default(),
+                    media: media_from_wire(node),
+                    voice_actors: edge
+                        .voice_actors
+                        .unwrap_or_default()
+                        .into_iter()
+                        .map(staff_summary_from_wire)
+                        .collect(),
+                    english_voice_actors: edge
+                        .english_voice_actors
+                        .unwrap_or_default()
+                        .into_iter()
+                        .map(staff_summary_from_wire)
+                        .collect(),
+                })
+            })
+            .collect(),
+    }
+}
+
+/// Converts a full `Staff(id:)` response node.
+pub(crate) fn staff_detail_from_wire(wire: WireStaff) -> FullStaff {
+    FullStaff {
+        id: StaffId::from_wire(wire.id.unwrap_or(0)),
+        name: wire.name.map(staff_name_from_wire).unwrap_or_default(),
+        language_v2: wire.language_v2,
+        image: wire
+            .image
+            .map(|image| StaffImage {
+                large: image.large,
+                medium: image.medium,
+            })
+            .unwrap_or_default(),
+        description: wire.description,
+        primary_occupations: wire.primary_occupations.unwrap_or_default(),
+        gender: wire.gender,
+        date_of_birth: wire.date_of_birth.and_then(optional_fuzzy_date_from_wire),
+        date_of_death: wire.date_of_death.and_then(optional_fuzzy_date_from_wire),
+        age: u32_from_wire(wire.age),
+        years_active: wire
+            .years_active
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|year| i32::try_from(year).ok())
+            .collect(),
+        home_town: wire.home_town,
+        blood_type: wire.blood_type,
+        favourites: u32_from_wire(wire.favourites),
+        site_url: wire.site_url.unwrap_or_default(),
+        is_favourite: wire.is_favourite.unwrap_or(false),
+        staff_media: wire
+            .staff_media
+            .and_then(|connection| connection.edges)
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|edge| {
+                let node = edge.node?;
+                Some(StaffMediaCredit {
+                    staff_role: edge.staff_role,
+                    media: media_from_wire(node),
+                })
+            })
+            .collect(),
+        character_credits: wire
+            .characters
+            .and_then(|connection| connection.edges)
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|edge| {
+                let node = edge.node?;
+                Some(StaffCharacterCredit {
+                    character_role: edge.role.map(role_from_wire).unwrap_or_default(),
+                    character: character_summary_from_wire(node),
+                })
+            })
+            .collect(),
+    }
+}
+
+fn empty_page<T>(request: Page) -> Paged<Vec<T>> {
+    Paged {
+        items: Vec::new(),
+        page: request.page,
+        per_page: request.per_page,
+        has_next: false,
+    }
+}
+
+fn page_has_next(info: Option<WirePageInfo>) -> bool {
+    info.and_then(|info| info.has_next_page).unwrap_or(false)
+}
+
+/// Converts a `Page.characters` search response.
+pub(crate) fn character_page(
+    wire: WireCharacterPage,
+    request: Page,
+) -> Result<Paged<Vec<CharacterSummary>>, ApiError> {
+    let Some(block) = wire.page else {
+        return Ok(empty_page(request));
+    };
+    Ok(Paged {
+        items: block
+            .characters
+            .unwrap_or_default()
+            .into_iter()
+            .map(character_summary_from_wire)
+            .collect(),
+        page: request.page,
+        per_page: request.per_page,
+        has_next: page_has_next(block.page_info),
+    })
+}
+
+/// Converts a `Page.staff` search response.
+pub(crate) fn staff_page(
+    wire: WireStaffPage,
+    request: Page,
+) -> Result<Paged<Vec<StaffSummary>>, ApiError> {
+    let Some(block) = wire.page else {
+        return Ok(empty_page(request));
+    };
+    Ok(Paged {
+        items: block
+            .staff
+            .unwrap_or_default()
+            .into_iter()
+            .map(staff_summary_from_wire)
+            .collect(),
+        page: request.page,
+        per_page: request.per_page,
+        has_next: page_has_next(block.page_info),
+    })
+}
+
+/// Converts a `Page.users` search response.
+pub(crate) fn user_page(
+    wire: WireUserPage,
+    request: Page,
+) -> Result<Paged<Vec<UserSummary>>, ApiError> {
+    let Some(block) = wire.page else {
+        return Ok(empty_page(request));
+    };
+    Ok(Paged {
+        items: block
+            .users
+            .unwrap_or_default()
+            .into_iter()
+            .map(user_summary_from_wire)
+            .collect(),
+        page: request.page,
+        per_page: request.per_page,
+        has_next: page_has_next(block.page_info),
+    })
 }
 
 fn staff_edges_from_wire(wire: Option<WireStaffConnection>) -> Vec<StaffEdge> {
@@ -461,7 +700,7 @@ pub(crate) fn media_page(
 
 pub(crate) fn user_from_wire(wire: WireUser) -> User {
     let statistics = wire.statistics.map(statistics_from_wire);
-    let favourites = wire
+    let (favourites, favourite_characters, favourite_staff) = wire
         .favourites
         .map(favourites_from_wire)
         .unwrap_or_default();
@@ -479,10 +718,16 @@ pub(crate) fn user_from_wire(wire: WireUser) -> User {
         about: wire.about,
         statistics,
         favourites,
+        favourite_characters,
+        favourite_staff,
         is_following: wire.is_following,
         is_follower: wire.is_follower,
         site_url: wire.site_url.unwrap_or_default(),
         unread_notification_count: u32_from_wire(wire.unread_notification_count),
+        donator_tier: u32_from_wire(wire.donator_tier),
+        donator_badge: wire.donator_badge.filter(|badge| !badge.is_empty()),
+        created_at: u64_from_wire(wire.created_at),
+        updated_at: u64_from_wire(wire.updated_at),
     }
 }
 
@@ -572,17 +817,167 @@ fn stat_block_from_wire(wire: WireUserStatistics) -> StatBlock {
                 })
             })
             .collect(),
+        genres: wire
+            .genres
+            .unwrap_or_default()
+            .into_iter()
+            .map(|entry| GenreStat {
+                genre: entry.genre.unwrap_or_default(),
+                count: u32_from_wire(entry.count).unwrap_or(0),
+                mean_score: entry.mean_score.unwrap_or(0.0) as f32,
+            })
+            .collect(),
+        tags: wire
+            .tags
+            .unwrap_or_default()
+            .into_iter()
+            .map(|entry| {
+                let (tag_id, tag) = match entry.tag {
+                    Some(tag) => (u32_from_wire(tag.id), tag.name.unwrap_or_default()),
+                    None => (None, String::new()),
+                };
+                TagStat {
+                    tag_id,
+                    tag,
+                    count: u32_from_wire(entry.count).unwrap_or(0),
+                    mean_score: entry.mean_score.unwrap_or(0.0) as f32,
+                }
+            })
+            .collect(),
+        voice_actors: wire
+            .voice_actors
+            .unwrap_or_default()
+            .into_iter()
+            .map(|entry| {
+                let (voice_actor_id, voice_actor_name) = match entry.voice_actor {
+                    Some(staff) => (
+                        staff.id.map(StaffId::from_wire),
+                        staff.name.map(staff_name_from_wire).unwrap_or_default(),
+                    ),
+                    None => (None, StaffName::default()),
+                };
+                VoiceActorStat {
+                    voice_actor_id,
+                    voice_actor_name,
+                    count: u32_from_wire(entry.count).unwrap_or(0),
+                    mean_score: entry.mean_score.unwrap_or(0.0) as f32,
+                }
+            })
+            .collect(),
+        studios: wire
+            .studios
+            .unwrap_or_default()
+            .into_iter()
+            .map(|entry| {
+                let (studio_id, studio_name) = match entry.studio {
+                    Some(studio) => (u32_from_wire(studio.id), studio.name.unwrap_or_default()),
+                    None => (None, String::new()),
+                };
+                StudioStat {
+                    studio_id,
+                    studio_name,
+                    count: u32_from_wire(entry.count).unwrap_or(0),
+                    mean_score: entry.mean_score.unwrap_or(0.0) as f32,
+                }
+            })
+            .collect(),
+        staff: wire
+            .staff
+            .unwrap_or_default()
+            .into_iter()
+            .map(|entry| {
+                let (staff_id, staff_name) = match entry.staff {
+                    Some(staff) => (
+                        staff.id.map(StaffId::from_wire),
+                        staff.name.map(staff_name_from_wire).unwrap_or_default(),
+                    ),
+                    None => (None, StaffName::default()),
+                };
+                StaffStat {
+                    staff_id,
+                    staff_name,
+                    count: u32_from_wire(entry.count).unwrap_or(0),
+                    mean_score: entry.mean_score.unwrap_or(0.0) as f32,
+                }
+            })
+            .collect(),
+        formats: wire
+            .formats
+            .unwrap_or_default()
+            .into_iter()
+            .map(|entry| FormatStat {
+                format: entry.format.map(format_from_wire).unwrap_or_default(),
+                count: u32_from_wire(entry.count).unwrap_or(0),
+                mean_score: entry.mean_score.unwrap_or(0.0) as f32,
+            })
+            .collect(),
+        scores: wire
+            .scores
+            .unwrap_or_default()
+            .into_iter()
+            .map(|entry| ScoreStat {
+                score: score_percent(entry.score),
+                count: u32_from_wire(entry.count).unwrap_or(0),
+                mean_score: entry.mean_score.unwrap_or(0.0) as f32,
+            })
+            .collect(),
+        release_years: wire
+            .release_years
+            .unwrap_or_default()
+            .into_iter()
+            .map(|entry| ReleaseYearStat {
+                release_year: entry.release_year.and_then(|year| i32::try_from(year).ok()),
+                count: u32_from_wire(entry.count).unwrap_or(0),
+                mean_score: entry.mean_score.unwrap_or(0.0) as f32,
+            })
+            .collect(),
+        start_years: wire
+            .start_years
+            .unwrap_or_default()
+            .into_iter()
+            .map(|entry| StartYearStat {
+                start_year: entry.start_year.and_then(|year| i32::try_from(year).ok()),
+                count: u32_from_wire(entry.count).unwrap_or(0),
+                mean_score: entry.mean_score.unwrap_or(0.0) as f32,
+            })
+            .collect(),
+        lengths: wire
+            .lengths
+            .unwrap_or_default()
+            .into_iter()
+            .map(|entry| LengthStat {
+                length: entry.length.unwrap_or_default(),
+                count: u32_from_wire(entry.count).unwrap_or(0),
+                mean_score: entry.mean_score.unwrap_or(0.0) as f32,
+            })
+            .collect(),
     }
 }
 
-fn favourites_from_wire(wire: WireFavourites) -> Vec<Media> {
+fn favourites_from_wire(
+    wire: WireFavourites,
+) -> (Vec<Media>, Vec<CharacterSummary>, Vec<StaffSummary>) {
     let mut media = Vec::new();
     for connection in [wire.anime, wire.manga].into_iter().flatten() {
         for node in connection.nodes.unwrap_or_default() {
             media.push(media_from_wire(node));
         }
     }
-    media
+    let characters = wire
+        .characters
+        .and_then(|connection| connection.nodes)
+        .unwrap_or_default()
+        .into_iter()
+        .map(character_summary_from_wire)
+        .collect();
+    let staff = wire
+        .staff
+        .and_then(|connection| connection.nodes)
+        .unwrap_or_default()
+        .into_iter()
+        .map(staff_summary_from_wire)
+        .collect();
+    (media, characters, staff)
 }
 
 // ---------------------------------------------------------------------------
@@ -948,6 +1343,9 @@ pub(crate) fn user_summary_from_wire(wire: WireUserSummary) -> crate::model::act
                 medium: avatar.medium,
             })
             .unwrap_or_default(),
+        banner_image: wire.banner_image,
+        site_url: wire.site_url,
+        is_following: wire.is_following,
     }
 }
 
@@ -1051,6 +1449,9 @@ pub(crate) fn notification_from_wire(wire: WireNotificationHeader) -> Notificati
                     medium: None,
                 })
                 .unwrap_or_default(),
+            banner_image: None,
+            site_url: None,
+            is_following: None,
         }),
         // The deleted work's bare title counts as the media title: the
         // summary lines read the same, and MEDIA_DELETION carries no media

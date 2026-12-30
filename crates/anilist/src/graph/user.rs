@@ -2,7 +2,8 @@
 
 use serde::Deserialize;
 
-use crate::graph::media::{WireMedia, WirePageInfo};
+use crate::graph::media::{WireMedia, WireMediaFormat, WirePageInfo, WireStudioNode, WireTag};
+use crate::graph::people::{WireCharacterSummary, WireStaffSummary};
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -42,6 +43,14 @@ pub(crate) struct WireUser {
     pub is_follower: Option<bool>,
     #[serde(default)]
     pub unread_notification_count: Option<i64>,
+    #[serde(default)]
+    pub donator_tier: Option<i64>,
+    #[serde(default)]
+    pub donator_badge: Option<String>,
+    #[serde(default)]
+    pub created_at: Option<i64>,
+    #[serde(default)]
+    pub updated_at: Option<i64>,
     #[serde(default)]
     pub options: Option<WireUserOptions>,
     #[serde(default)]
@@ -188,6 +197,146 @@ pub(crate) struct WireUserStatistics {
     /// selection omits it.
     #[serde(default)]
     pub statuses: Option<Vec<WireUserStatusStatistic>>,
+    #[serde(default)]
+    pub genres: Option<Vec<WireUserGenreStatistic>>,
+    #[serde(default)]
+    pub tags: Option<Vec<WireUserTagStatistic>>,
+    #[serde(default)]
+    pub voice_actors: Option<Vec<WireUserVoiceActorStatistic>>,
+    #[serde(default)]
+    pub studios: Option<Vec<WireUserStudioStatistic>>,
+    #[serde(default)]
+    pub staff: Option<Vec<WireUserStaffStatistic>>,
+    #[serde(default)]
+    pub formats: Option<Vec<WireUserFormatStatistic>>,
+    #[serde(default)]
+    pub scores: Option<Vec<WireUserScoreStatistic>>,
+    #[serde(default)]
+    pub release_years: Option<Vec<WireUserReleaseYearStatistic>>,
+    #[serde(default)]
+    pub start_years: Option<Vec<WireUserStartYearStatistic>>,
+    #[serde(default)]
+    pub lengths: Option<Vec<WireUserLengthStatistic>>,
+}
+
+/// Wire `UserGenreStatistic`.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct WireUserGenreStatistic {
+    #[serde(default)]
+    pub genre: Option<String>,
+    #[serde(default)]
+    pub count: Option<i64>,
+    #[serde(default)]
+    pub mean_score: Option<f64>,
+}
+
+/// Wire `UserTagStatistic`: `tag` is a `MediaTag` object.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct WireUserTagStatistic {
+    #[serde(default)]
+    pub tag: Option<WireTag>,
+    #[serde(default)]
+    pub count: Option<i64>,
+    #[serde(default)]
+    pub mean_score: Option<f64>,
+}
+
+/// Wire `UserVoiceActorStatistic`.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct WireUserVoiceActorStatistic {
+    #[serde(default)]
+    pub voice_actor: Option<WireStaffSummary>,
+    #[serde(default)]
+    pub count: Option<i64>,
+    #[serde(default)]
+    pub mean_score: Option<f64>,
+}
+
+/// Wire `UserStudioStatistic`.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct WireUserStudioStatistic {
+    #[serde(default)]
+    pub studio: Option<WireStudioNode>,
+    #[serde(default)]
+    pub count: Option<i64>,
+    #[serde(default)]
+    pub mean_score: Option<f64>,
+}
+
+/// Wire `UserStaffStatistic`.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct WireUserStaffStatistic {
+    #[serde(default)]
+    pub staff: Option<WireStaffSummary>,
+    #[serde(default)]
+    pub count: Option<i64>,
+    #[serde(default)]
+    pub mean_score: Option<f64>,
+}
+
+/// Wire `UserFormatStatistic`.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct WireUserFormatStatistic {
+    #[serde(default)]
+    pub format: Option<WireMediaFormat>,
+    #[serde(default)]
+    pub count: Option<i64>,
+    #[serde(default)]
+    pub mean_score: Option<f64>,
+}
+
+/// Wire `UserScoreStatistic`.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct WireUserScoreStatistic {
+    #[serde(default)]
+    pub score: Option<i64>,
+    #[serde(default)]
+    pub count: Option<i64>,
+    #[serde(default)]
+    pub mean_score: Option<f64>,
+}
+
+/// Wire `UserReleaseYearStatistic`.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct WireUserReleaseYearStatistic {
+    #[serde(default)]
+    pub release_year: Option<i64>,
+    #[serde(default)]
+    pub count: Option<i64>,
+    #[serde(default)]
+    pub mean_score: Option<f64>,
+}
+
+/// Wire `UserStartYearStatistic`.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct WireUserStartYearStatistic {
+    #[serde(default)]
+    pub start_year: Option<i64>,
+    #[serde(default)]
+    pub count: Option<i64>,
+    #[serde(default)]
+    pub mean_score: Option<f64>,
+}
+
+/// Wire `UserLengthStatistic`.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct WireUserLengthStatistic {
+    #[serde(default)]
+    pub length: Option<String>,
+    #[serde(default)]
+    pub count: Option<i64>,
+    #[serde(default)]
+    pub mean_score: Option<f64>,
 }
 
 /// Wire `UserStatusStatistic`: one list status's entry count.
@@ -224,6 +373,10 @@ pub(crate) struct WireFavourites {
     pub anime: Option<WireFavouriteConnection>,
     #[serde(default)]
     pub manga: Option<WireFavouriteConnection>,
+    #[serde(default)]
+    pub characters: Option<WireFavouriteCharacters>,
+    #[serde(default)]
+    pub staff: Option<WireFavouriteStaff>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -231,6 +384,24 @@ pub(crate) struct WireFavourites {
 pub(crate) struct WireFavouriteConnection {
     #[serde(default)]
     pub nodes: Option<Vec<WireMedia>>,
+    #[serde(default)]
+    pub page_info: Option<WirePageInfo>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct WireFavouriteCharacters {
+    #[serde(default)]
+    pub nodes: Option<Vec<WireCharacterSummary>>,
+    #[serde(default)]
+    pub page_info: Option<WirePageInfo>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct WireFavouriteStaff {
+    #[serde(default)]
+    pub nodes: Option<Vec<WireStaffSummary>>,
     #[serde(default)]
     pub page_info: Option<WirePageInfo>,
 }

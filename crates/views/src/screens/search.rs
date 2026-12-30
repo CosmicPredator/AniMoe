@@ -1,230 +1,436 @@
-//! The Search screen: the results the title bar's query asked for. The page
-//! holds no state of its own — it reads the [`Search`] store the bar's Enter
-//! drives, asks it to fetch while it is on view, and lays out what it holds:
-//! the page header with the query echoed, an All/Anime/Manga filter that
-//! refetches by kind, and the media cards' grid, honest through loading,
-//! empty and failure, with a Load more tail while AniList reports more pages.
+//! The global search popup: the results the title bar's query asked for, in a
+//! floating Finder-like panel over the current page. It reads the [`Search`]
+//! store the bar's Enter and the open-search shortcut drive, asks it to fetch
+//! while it is open, and lays out what it holds: a live search field, a scope
+//! bar that switches between everything and one media or people channel, and
+//! results honest through loading, empty and failure, with a Load more tail
+//! per channel while AniList reports more pages.
+//!
+//! In the `All` scope the four result channels — media, characters, staff and
+//! users — paint as independent sections: a slow, empty or failed channel
+//! never blanks the others. The media scopes show the media grid alone and the
+//! people scopes show their own grid of people cards.
+
+use std::time::Duration;
 
 use gpui::accesskit::Role;
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, Context, Entity, FocusHandle, Focusable, IntoElement, Pixels, Render,
-    ScrollHandle, SharedString, Window, div,
+    AnyElement, App, Context, ElementId, Entity, FocusHandle, Focusable, IntoElement, MouseButton,
+    Pixels, Point, Render, ScrollHandle, SharedString, Task, Window, div,
 };
 use router::{Destination, MediaKind, navigate};
-use state::{Media, MediaKind as StoreKind, Search, SearchState};
-use ui::{ActiveTheme as _, Button, Scrollbar, Scroller, TabBar, Vacancy};
+use state::{Media, MediaKind as StoreKind, Search, SearchChannel, SearchScope, SearchState};
+use ui::{
+    ActiveTheme as _, Button, Dismiss, FORM_CONTEXT, IconButton, Input, ModalFocus, Scrollbar,
+    Scroller, Submit, TabBar, Vacancy,
+};
 
-use crate::chrome::Chrome;
-use crate::shared::PageHeader;
+use crate::screens::home::section_frame;
 use crate::shared::media_card::MediaCard;
 
-/// How many skeleton cards a loading grid lays out, in the shape one page
-/// of results fills.
+pub(crate) mod people;
+
+/// How many skeleton cards a full-page loading grid lays out, in the shape
+/// one page of results fills.
 const SKELETON: usize = 12;
+/// How many skeleton cards one loading section of the `All` scope lays out.
+const SECTION_SKELETON: usize = 4;
+/// The pause after a keystroke before the live query asks AniList, so typing
+/// does not fire a request per character.
+const SEARCH_DEBOUNCE: Duration = Duration::from_millis(220);
+/// The floating panel's share of the window's width and height.
+const POPUP_WIDTH_SHARE: f32 = 0.72;
+const POPUP_HEIGHT_SHARE: f32 = 0.68;
 
 pub(crate) struct SearchView {
     store: Entity<Search>,
+    /// The popup's own search field, focused while the popup is open.
+    input: Entity<Input>,
     bar: Entity<Scrollbar>,
-    focus: FocusHandle,
+    /// Saves and restores the focus around the popup.
+    focus: ModalFocus,
+    /// Whether the popup is showing over the current page.
+    open: bool,
+    /// The pending debounced query update; replaced on each keystroke.
+    debounce: Option<Task<()>>,
 }
 
 impl Focusable for SearchView {
     fn focus_handle(&self, _: &App) -> FocusHandle {
-        self.focus.clone()
-    }
-}
-
-/// The kind filter the page's segmented control walks: everything, or one
-/// kind.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Filter {
-    All,
-    Anime,
-    Manga,
-}
-
-const FILTERS: [Filter; 3] = [Filter::All, Filter::Anime, Filter::Manga];
-
-impl Filter {
-    /// The chip's name.
-    fn label(self) -> &'static str {
-        match self {
-            Self::All => "All",
-            Self::Anime => "Anime",
-            Self::Manga => "Manga",
-        }
-    }
-
-    /// The store kind the filter holds: `None` is every kind.
-    fn kind(self) -> Option<StoreKind> {
-        match self {
-            Self::All => None,
-            Self::Anime => Some(StoreKind::Anime),
-            Self::Manga => Some(StoreKind::Manga),
-        }
-    }
-
-    /// The filter a store kind answers, so the control lights the one in
-    /// force.
-    fn of(kind: Option<StoreKind>) -> Self {
-        match kind {
-            None => Self::All,
-            Some(StoreKind::Anime) => Self::Anime,
-            Some(StoreKind::Manga) => Self::Manga,
-        }
+        self.focus.handle().clone()
     }
 }
 
 impl SearchView {
-    /// Builds the screen over the running app's search store.
+    /// Builds the popup over the running app's search store.
     pub(crate) fn new(cx: &mut Context<Self>) -> Self {
         let store = Search::global(cx);
         let me = cx.entity_id();
         let bar = cx.new(|_| Scrollbar::new(ScrollHandle::new()).watching(me));
+        let input = cx.new(|cx| {
+            Input::new("Search anime, manga, characters, staff and users…", cx)
+                .name("Search")
+                .icon(icons::path("icons/search.svg"))
+                .clearable()
+        });
         cx.observe(&store, |_, _, cx| cx.notify()).detach();
+        let search = store.clone();
+        cx.observe(&input, move |this, input, cx| {
+            if !this.open {
+                return;
+            }
+            let text = input.read(cx).text().trim().to_owned();
+            if text == this.store.read(cx).query() {
+                return;
+            }
+            let search = search.clone();
+            this.debounce = Some(cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(SEARCH_DEBOUNCE).await;
+                this.update(cx, |this, cx| {
+                    if !this.open {
+                        return;
+                    }
+                    search.update(cx, |store, cx| store.set_query(&text, cx));
+                    this.bar
+                        .update(cx, |bar, _| bar.scroll().set_offset(Point::default()));
+                    cx.notify();
+                })
+                .ok();
+            }));
+        })
+        .detach();
         Self {
             store,
+            input,
             bar,
-            focus: cx.focus_handle(),
+            focus: ModalFocus::new(cx),
+            open: false,
+            debounce: None,
         }
     }
 
-    /// The kind filter row, over the results. A pick asks the store to
-    /// refetch by that kind at once.
-    fn filter(&self, cx: &Context<Self>) -> AnyElement {
-        let chosen = Filter::of(self.store.read(cx).kind());
+    /// Whether the popup is showing.
+    pub(crate) fn is_open(&self) -> bool {
+        self.open
+    }
+
+    /// Opens the popup, optionally handing it a query from the title bar. With
+    /// no text the field shows the store's current query. The field takes the
+    /// focus and the previously focused surface is restored on close.
+    pub(crate) fn open(&mut self, text: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(text) = text {
+            let text = text.trim();
+            if self.input.read(cx).text() != text {
+                self.input
+                    .update(cx, |input, cx| input.set_text(text.to_owned(), cx));
+            }
+            self.store.update(cx, |store, cx| store.set_query(text, cx));
+        } else {
+            let query = self.store.read(cx).query().to_owned();
+            if self.input.read(cx).text() != query.as_str() {
+                self.input.update(cx, |input, cx| input.set_text(query, cx));
+            }
+        }
+        self.open = true;
+        self.debounce = None;
+        self.bar
+            .update(cx, |bar, _| bar.scroll().set_offset(Point::default()));
+        let handle = self.input.read(cx).focus_handle(cx);
+        self.focus.take(&handle, window, cx);
+        cx.notify();
+    }
+
+    /// Closes the popup and hands the focus back to whatever had it before.
+    pub(crate) fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.open {
+            return;
+        }
+        self.open = false;
+        self.debounce = None;
+        self.focus.release(window, cx);
+        cx.notify();
+    }
+
+    /// Enter in the popup's field: asks for the typed query at once, without
+    /// waiting for the debounce.
+    fn submit(&mut self, _: &Submit, cx: &mut Context<Self>) {
+        let text = self.input.read(cx).text().trim().to_owned();
+        self.debounce = None;
+        if self.store.read(cx).query() != text {
+            self.store
+                .update(cx, |store, cx| store.set_query(&text, cx));
+            self.bar
+                .update(cx, |bar, _| bar.scroll().set_offset(Point::default()));
+        }
+        cx.notify();
+    }
+
+    /// The scope bar, over the results. A pick asks the store to switch scope
+    /// and fetch the scope's channels at once.
+    fn scope_bar(&self, cx: &Context<Self>) -> AnyElement {
+        let chosen = self.store.read(cx).scope();
         let store = self.store.clone();
         div()
             .flex()
             .flex_none()
             .child(
                 TabBar::segmented(
-                    "search-filter",
-                    FILTERS.into_iter().map(|filter| (filter, filter.label())),
+                    "search-scope",
+                    SearchScope::ALL
+                        .into_iter()
+                        .map(|scope| (scope, scope.label())),
                     chosen,
-                    move |filter, _, cx| {
-                        store.update(cx, |store, cx| store.set_kind(filter.kind(), cx));
+                    move |scope, _, cx| {
+                        store.update(cx, |store, cx| store.set_scope(*scope, cx));
                     },
                 )
+                .name("Search scope")
                 .into_any_element(),
             )
+            .into_any_element()
+    }
+
+    /// The body for the current query and scope.
+    fn results(&self, query: &str, cx: &App) -> AnyElement {
+        match self.store.read(cx).scope() {
+            SearchScope::All => self.all_results(query, cx),
+            SearchScope::Anime | SearchScope::Manga => self.media_results(query, cx),
+            SearchScope::Characters => self.people_scope(SearchChannel::Characters, query, cx),
+            SearchScope::Staff => self.people_scope(SearchChannel::Staff, query, cx),
+            SearchScope::Users => self.people_scope(SearchChannel::Users, query, cx),
+        }
+    }
+
+    /// One media scope: the media channel's grid, tail, loading and failures.
+    fn media_results(&self, query: &str, cx: &App) -> AnyElement {
+        let store = self.store.read(cx);
+        let channel = SearchChannel::Media;
+        match store.state_of(channel) {
+            SearchState::Loading => media_loading(SKELETON, cx),
+            SearchState::Failed(reason) if store.items().is_empty() => {
+                channel_failure(channel, reason, self.store.clone(), cx)
+            }
+            SearchState::Failed(reason) => {
+                let failed = channel_failure(channel, reason, self.store.clone(), cx);
+                stack(vec![media_grid(store.items(), cx), failed], cx)
+            }
+            SearchState::Ready if store.items().is_empty() => no_results(query),
+            SearchState::Ready => {
+                let mut parts = vec![media_grid(store.items(), cx)];
+                if let Some(tail) = channel_tail(channel, self.store.clone(), cx) {
+                    parts.push(tail);
+                }
+                stack(parts, cx)
+            }
+        }
+    }
+
+    /// One people scope: the channel's card grid, tail, loading and failures.
+    fn people_scope(&self, channel: SearchChannel, query: &str, cx: &App) -> AnyElement {
+        let poster = cx.theme().metrics.poster;
+        let store = self.store.read(cx);
+        let empty = channel_items_empty(store, channel);
+        match store.state_of(channel) {
+            SearchState::Loading => {
+                people::skeleton_grid(channel_loading_prefix(channel), SKELETON, poster, cx)
+            }
+            SearchState::Failed(reason) if empty => {
+                channel_failure(channel, reason, self.store.clone(), cx)
+            }
+            SearchState::Failed(reason) => {
+                let failed = channel_failure(channel, reason, self.store.clone(), cx);
+                let grid = channel_grid(store, channel, poster, cx);
+                stack(vec![grid, failed], cx)
+            }
+            SearchState::Ready if empty => empty_people(channel, query),
+            SearchState::Ready => {
+                let mut parts = vec![channel_grid(store, channel, poster, cx)];
+                if let Some(tail) = channel_tail(channel, self.store.clone(), cx) {
+                    parts.push(tail);
+                }
+                stack(parts, cx)
+            }
+        }
+    }
+
+    /// The `All` scope: one section per channel that has results, is loading
+    /// or failed. Empty ready channels hide; when every channel is loading the
+    /// page shows the single loading grid, and when every channel is ready and
+    /// empty it shows the one "No results" vacancy.
+    fn all_results(&self, query: &str, cx: &App) -> AnyElement {
+        let theme = *cx.theme();
+        let poster = theme.metrics.poster;
+        let store = self.store.read(cx);
+        let all_loading = SearchChannel::ALL
+            .iter()
+            .all(|channel| matches!(store.state_of(*channel), SearchState::Loading));
+        if all_loading {
+            return media_loading(SKELETON, cx);
+        }
+        let all_empty = SearchChannel::ALL.iter().all(|channel| {
+            matches!(store.state_of(*channel), SearchState::Ready)
+                && channel_items_empty(store, *channel)
+        });
+        if all_empty {
+            return no_results(query);
+        }
+        let mut sections = Vec::new();
+        for channel in SearchChannel::ALL {
+            let empty = channel_items_empty(store, channel);
+            let body = match store.state_of(channel) {
+                SearchState::Loading => channel_skeleton(channel, poster, cx),
+                SearchState::Failed(reason) if empty => {
+                    channel_failure(channel, reason, self.store.clone(), cx)
+                }
+                SearchState::Failed(reason) => {
+                    let failed = channel_failure(channel, reason, self.store.clone(), cx);
+                    let grid = channel_grid(store, channel, poster, cx);
+                    stack(vec![grid, failed], cx)
+                }
+                SearchState::Ready if empty => continue,
+                SearchState::Ready => {
+                    let mut parts = vec![channel_grid(store, channel, poster, cx)];
+                    if let Some(tail) = channel_tail(channel, self.store.clone(), cx) {
+                        parts.push(tail);
+                    }
+                    stack(parts, cx)
+                }
+            };
+            sections.push(section_frame(
+                channel_title(channel),
+                channel_section_id(channel),
+                body,
+                cx,
+            ));
+        }
+        div()
+            .flex()
+            .flex_col()
+            .w_full()
+            .gap(theme.metrics.inset)
+            .children(sections)
             .into_any_element()
     }
 }
 
 impl Render for SearchView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // The store's load follows the page on screen, the way the profile's
-        // does: a query that changed under the bar fetches here, a loaded
-        // one costs nothing, so this stays cheap on every repaint.
+        if !self.open {
+            return div().into_any_element();
+        }
+        // The store's load follows the popup: a query that changed under the
+        // bar fetches here, a loaded channel costs nothing, so this stays
+        // cheap on every repaint.
         self.store.update(cx, |store, cx| store.ensure(cx));
 
         let theme = *cx.theme();
-        let pad = theme.metrics.inset;
-        let page_w = Chrome::page(window, cx);
-        let content_w = (page_w - pad * 2.).max(theme.metrics.poster * 2.);
+        let viewport = window.viewport_size();
+        let panel_w = (viewport.width * POPUP_WIDTH_SHARE)
+            .min(viewport.width - theme.metrics.inset * 2.)
+            .max(theme.metrics.poster * 4.);
+        let panel_h = (viewport.height * POPUP_HEIGHT_SHARE)
+            .min(viewport.height - theme.metrics.inset * 4.)
+            .max(theme.metrics.control * 12.);
         let query = self.store.read(cx).query().to_owned();
-        let state = self.store.read(cx).state().clone();
 
         let body = if query.is_empty() {
-            // Reached without a query, say by the open-search keybind: the
-            // page keeps its silence until the bar hands one over.
-            Vacancy::new("Search from the bar above.")
+            Vacancy::new("Search anime, manga, characters, staff and users.")
                 .compact()
                 .icon(icons::path("icons/search.svg"))
                 .spoken("search-prompt")
                 .into_any_element()
         } else {
-            match &state {
-                SearchState::Loading => loading_grid(cx),
-                SearchState::Failed(reason) => {
-                    let failed = failure(reason, self.store.clone());
-                    match self.store.read(cx).items().is_empty() {
-                        true => failed,
-                        false => div()
-                            .flex()
-                            .flex_col()
-                            .w_full()
-                            .gap(theme.metrics.pad * 2.)
-                            .child(self.grid(cx))
-                            .child(failed)
-                            .into_any_element(),
-                    }
-                }
-                SearchState::Ready if self.store.read(cx).items().is_empty() => {
-                    Vacancy::new(format!("No results for '{query}'."))
-                        .compact()
-                        .icon(icons::path("icons/search.svg"))
-                        .spoken("search-empty")
-                        .into_any_element()
-                }
-                SearchState::Ready => {
-                    let store = self.store.clone();
-                    let tail = self.store.read(cx).has_next().then(|| {
-                        div()
-                            .flex()
-                            .w_full()
-                            .justify_center()
-                            .child(
-                                Button::new("search-more")
-                                    .secondary()
-                                    .label(match store.read(cx).is_appending() {
-                                        true => "Loading…",
-                                        false => "Load more",
-                                    })
-                                    .disabled(store.read(cx).is_appending())
-                                    .on_click(move |_, _, cx| {
-                                        store.update(cx, |store, cx| store.load_more(cx));
-                                    }),
-                            )
-                            .into_any_element()
-                    });
-                    div()
-                        .flex()
-                        .flex_col()
-                        .w_full()
-                        .gap(theme.metrics.pad * 2.)
-                        .child(self.grid(cx))
-                        .children(tail)
-                        .into_any_element()
-                }
-            }
+            self.results(&query, cx)
         };
 
         div()
-            .id("search-screen")
-            .role(Role::Main)
+            .id("search-popup")
+            .role(Role::Dialog)
+            .aria_label("Search")
+            .absolute()
+            .inset_0()
             .flex()
             .flex_col()
-            .flex_1()
-            .min_h_0()
-            .w_full()
-            .text_color(theme.foreground)
-            .track_focus(&self.focus)
+            .items_center()
+            .justify_start()
+            .pt(theme.metrics.inset * 4.)
+            .child(div().absolute().inset_0().bg(theme.overlay).on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, window, cx| {
+                    this.close(window, cx);
+                }),
+            ))
             .child(
-                Scroller::new("search-scroll", &self.bar)
-                    .h_full()
-                    .hold()
-                    .fade_scrolled(theme.metrics.inset)
-                    .fade_remaining(theme.metrics.inset)
+                div()
+                    .id("search-panel")
+                    .role(Role::Dialog)
+                    .aria_label("Search")
+                    .relative()
+                    .occlude()
+                    .flex()
+                    .flex_col()
+                    .w(panel_w)
+                    .h(panel_h)
+                    .max_w_full()
+                    .rounded(theme.radius)
+                    .border_1()
+                    .border_color(theme.border)
+                    .bg(theme.popover)
+                    .text_color(theme.foreground)
+                    .shadow_lg()
+                    .overflow_hidden()
+                    .key_context(FORM_CONTEXT)
+                    .on_action(cx.listener(|this, _: &Dismiss, window, cx| this.close(window, cx)))
+                    .on_action(cx.listener(|this, event: &Submit, _, cx| this.submit(event, cx)))
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .child(
-                        div().flex().w_full().justify_center().child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .px(theme.metrics.inset)
+                            .pt(theme.metrics.inset)
+                            .pb(theme.metrics.pad)
+                            .child(div().flex().flex_1().min_w_0().child(self.input.clone()))
+                            .child(
+                                IconButton::new("search-popup-close", icons::path("icons/x.svg"))
+                                    .small()
+                                    .name("Close search")
+                                    .tooltip("Close")
+                                    .on_click(
+                                        cx.listener(|this, _, window, cx| this.close(window, cx)),
+                                    ),
+                            ),
+                    )
+                    .when(!query.is_empty(), |panel| {
+                        panel.child(
                             div()
-                                .w(content_w)
-                                .min_w_0()
                                 .flex()
-                                .flex_col()
-                                .gap(theme.metrics.pad * 2.)
-                                .pt(theme.metrics.pad)
-                                .pb(theme.metrics.inset)
+                                .flex_none()
+                                .px(theme.metrics.inset)
+                                .pb(theme.metrics.pad)
+                                .child(self.scope_bar(cx)),
+                        )
+                    })
+                    .child(
+                        div().flex_1().min_h_0().overflow_hidden().child(
+                            Scroller::new("search-scroll", &self.bar)
+                                .h_full()
+                                .hold()
+                                .fade_scrolled(theme.metrics.inset)
+                                .fade_remaining(theme.metrics.inset)
                                 .child(
-                                    PageHeader::new("Search").when(!query.is_empty(), |header| {
-                                        header.detail(query.clone())
-                                    }),
-                                )
-                                .when(!query.is_empty(), |column| column.child(self.filter(cx)))
-                                .child(body),
+                                    div()
+                                        .flex()
+                                        .flex_col()
+                                        .w_full()
+                                        .gap(theme.metrics.pad * 2.)
+                                        .px(theme.metrics.inset)
+                                        .pt(theme.metrics.pad)
+                                        .pb(theme.metrics.inset)
+                                        .child(body),
+                                ),
                         ),
                     ),
             )
@@ -232,31 +438,140 @@ impl Render for SearchView {
     }
 }
 
-impl SearchView {
-    /// The results grid: one media card per answer, the library grid's
-    /// wrap at the poster metric's width. A card opens the work's page.
-    fn grid(&self, cx: &App) -> AnyElement {
-        let theme = *cx.theme();
-        let poster = theme.metrics.poster;
-        let items = self.store.read(cx).items().to_vec();
-        div()
-            .flex()
-            .flex_wrap()
-            .w_full()
-            .gap_x(theme.metrics.pad * 2.)
-            .gap_y(theme.metrics.pad)
-            .children(
-                items
-                    .iter()
-                    .enumerate()
-                    .map(|(index, media)| card(media, index, poster)),
-            )
-            .into_any_element()
+// ---------------------------------------------------------------------------
+// Channel vocabulary and shared pieces
+// ---------------------------------------------------------------------------
+
+/// The section heading a channel reads in the `All` scope.
+fn channel_title(channel: SearchChannel) -> &'static str {
+    match channel {
+        SearchChannel::Media => "Media",
+        SearchChannel::Characters => "Characters",
+        SearchChannel::Staff => "Staff",
+        SearchChannel::Users => "Users",
+    }
+}
+
+/// The channel's key in element and spoken ids.
+fn channel_key(channel: SearchChannel) -> &'static str {
+    match channel {
+        SearchChannel::Media => "media",
+        SearchChannel::Characters => "characters",
+        SearchChannel::Staff => "staff",
+        SearchChannel::Users => "users",
+    }
+}
+
+fn channel_section_id(channel: SearchChannel) -> &'static str {
+    match channel {
+        SearchChannel::Media => "search-media",
+        SearchChannel::Characters => "search-characters",
+        SearchChannel::Staff => "search-staff",
+        SearchChannel::Users => "search-users",
+    }
+}
+
+fn channel_retry_id(channel: SearchChannel) -> &'static str {
+    match channel {
+        SearchChannel::Media => "search-media-retry",
+        SearchChannel::Characters => "search-characters-retry",
+        SearchChannel::Staff => "search-staff-retry",
+        SearchChannel::Users => "search-users-retry",
+    }
+}
+
+fn channel_more_id(channel: SearchChannel) -> &'static str {
+    match channel {
+        SearchChannel::Media => "search-media-more",
+        SearchChannel::Characters => "search-characters-more",
+        SearchChannel::Staff => "search-staff-more",
+        SearchChannel::Users => "search-users-more",
+    }
+}
+
+fn channel_loading_prefix(channel: SearchChannel) -> &'static str {
+    match channel {
+        SearchChannel::Media => "search-media-loading",
+        SearchChannel::Characters => "search-characters-loading",
+        SearchChannel::Staff => "search-staff-loading",
+        SearchChannel::Users => "search-users-loading",
+    }
+}
+
+fn channel_spoken_id(channel: SearchChannel, tail: &'static str) -> ElementId {
+    SharedString::from(format!("search-{}-{tail}", channel_key(channel))).into()
+}
+
+/// Whether a channel currently holds no results.
+fn channel_items_empty(store: &Search, channel: SearchChannel) -> bool {
+    match channel {
+        SearchChannel::Media => store.items().is_empty(),
+        SearchChannel::Characters => store.characters().is_empty(),
+        SearchChannel::Staff => store.staff().is_empty(),
+        SearchChannel::Users => store.users().is_empty(),
+    }
+}
+
+/// A column of result pieces under the scope bar.
+fn stack(parts: Vec<AnyElement>, cx: &App) -> AnyElement {
+    let theme = *cx.theme();
+    div()
+        .flex()
+        .flex_col()
+        .w_full()
+        .gap(theme.metrics.pad * 2.)
+        .children(parts)
+        .into_any_element()
+}
+
+/// The results grid: one media card per answer, the library grid's wrap at the
+/// poster metric's width. A card opens the work's page.
+fn media_grid(items: &[Media], cx: &App) -> AnyElement {
+    let theme = *cx.theme();
+    let poster = theme.metrics.poster;
+    div()
+        .flex()
+        .flex_wrap()
+        .w_full()
+        .gap_x(theme.metrics.pad * 2.)
+        .gap_y(theme.metrics.pad)
+        .children(
+            items
+                .iter()
+                .enumerate()
+                .map(|(index, media)| card(media, index, poster)),
+        )
+        .into_any_element()
+}
+
+/// The channel's grid, by which channel it is.
+fn channel_grid(store: &Search, channel: SearchChannel, poster: Pixels, cx: &App) -> AnyElement {
+    match channel {
+        SearchChannel::Media => media_grid(store.items(), cx),
+        SearchChannel::Characters => {
+            people::character_grid(store.characters(), "search-characters-card", poster, cx)
+        }
+        SearchChannel::Staff => people::staff_grid(store.staff(), "search-staff-card", poster, cx),
+        SearchChannel::Users => people::user_grid(store.users(), "search-users-card", poster, cx),
+    }
+}
+
+/// A loading channel's section body: a short grid of skeletons in the
+/// channel's shape.
+fn channel_skeleton(channel: SearchChannel, poster: Pixels, cx: &App) -> AnyElement {
+    match channel {
+        SearchChannel::Media => media_loading(SECTION_SKELETON, cx),
+        _ => people::skeleton_grid(
+            channel_loading_prefix(channel),
+            SECTION_SKELETON,
+            poster,
+            cx,
+        ),
     }
 }
 
 /// The loading shape: a page-sized grid of skeleton cards.
-fn loading_grid(cx: &App) -> AnyElement {
+fn media_loading(count: usize, cx: &App) -> AnyElement {
     let theme = *cx.theme();
     div()
         .flex()
@@ -264,36 +579,104 @@ fn loading_grid(cx: &App) -> AnyElement {
         .w_full()
         .gap_x(theme.metrics.pad * 2.)
         .gap_y(theme.metrics.pad)
-        .children((0..SKELETON).map(|index| {
-            MediaCard::new(("search-loading", index), MediaKind::Anime, "")
+        .children((0..count).map(|index| {
+            MediaCard::new(("search-media-loading", index), MediaKind::Anime, "")
                 .width(theme.metrics.poster)
                 .loading()
         }))
         .into_any_element()
 }
 
-/// The failure shape: the reason, and a retry that loads again — from the
-/// first page where nothing stands, from the next one where results do.
-fn failure(reason: &str, retry: Entity<Search>) -> AnyElement {
-    Vacancy::new("Search did not load")
+/// One channel's failure: the reason, and a Try again that reloads that
+/// channel alone — from its first page when nothing stands, from the next page
+/// when a tail failed behind loaded results.
+fn channel_failure(
+    channel: SearchChannel,
+    reason: &str,
+    store: Entity<Search>,
+    cx: &App,
+) -> AnyElement {
+    let title = match channel {
+        SearchChannel::Media => "Media did not load",
+        SearchChannel::Characters => "Characters did not load",
+        SearchChannel::Staff => "Staff did not load",
+        SearchChannel::Users => "Users did not load",
+    };
+    let appending = store.read(cx).is_appending_channel(channel);
+    Vacancy::new(title)
         .compact()
-        .detail(reason)
+        .detail(reason.to_owned())
         .icon(icons::path("icons/wifi-off.svg"))
-        .spoken("search-lost")
+        .spoken(channel_spoken_id(channel, "lost"))
         .action(
-            Button::new("search-retry")
+            Button::new(channel_retry_id(channel))
                 .secondary()
-                .label("Try again")
+                .label(match appending {
+                    true => "Loading…",
+                    false => "Try again",
+                })
+                .disabled(appending)
                 .on_click(move |_, _, cx| {
-                    retry.update(cx, |store, cx| {
-                        if store.items().is_empty() {
-                            store.retry(cx);
+                    store.update(cx, |store, cx| {
+                        if channel_items_empty(store, channel) {
+                            store.retry_channel(channel, cx);
                         } else {
-                            store.load_more(cx);
+                            store.load_more_channel(channel, cx);
                         }
                     });
                 }),
         )
+        .into_any_element()
+}
+
+/// The channel's own Load more tail, while AniList reports a next page.
+fn channel_tail(channel: SearchChannel, store: Entity<Search>, cx: &App) -> Option<AnyElement> {
+    if !store.read(cx).has_next_of(channel) {
+        return None;
+    }
+    let appending = store.read(cx).is_appending_channel(channel);
+    Some(
+        div()
+            .flex()
+            .w_full()
+            .justify_center()
+            .child(
+                Button::new(channel_more_id(channel))
+                    .secondary()
+                    .label(match appending {
+                        true => "Loading…",
+                        false => "Load more",
+                    })
+                    .disabled(appending)
+                    .on_click(move |_, _, cx| {
+                        store.update(cx, |store, cx| store.load_more_channel(channel, cx));
+                    }),
+            )
+            .into_any_element(),
+    )
+}
+
+/// The shared empty vacancy for a ready scope with no results.
+fn no_results(query: &str) -> AnyElement {
+    Vacancy::new(format!("No results for '{query}'."))
+        .compact()
+        .icon(icons::path("icons/search.svg"))
+        .spoken("search-empty")
+        .into_any_element()
+}
+
+/// The people scope's empty vacancy: names its own kind.
+fn empty_people(channel: SearchChannel, query: &str) -> AnyElement {
+    let noun = match channel {
+        SearchChannel::Characters => "characters",
+        SearchChannel::Staff => "staff",
+        SearchChannel::Users => "users",
+        SearchChannel::Media => "results",
+    };
+    Vacancy::new(format!("No {noun} for '{query}'."))
+        .compact()
+        .icon(icons::path("icons/search.svg"))
+        .spoken(channel_spoken_id(channel, "empty"))
         .into_any_element()
 }
 

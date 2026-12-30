@@ -22,12 +22,21 @@ const KEY: &str = "app.tray";
 const ON: &str = "on";
 const OFF: &str = "off";
 
-/// The tray's persisted preferences. Everything defaults off: closing the
-/// window exits the app until the toggle says otherwise.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// The tray's persisted preferences. Closing the window keeps the app
+/// running in the tray by default; only the tray's Quit exits the app unless
+/// the toggle turns close-to-tray off.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TraySetting {
     /// Whether closing the main window keeps the app running in the tray.
     pub close_to_tray: bool,
+}
+
+impl Default for TraySetting {
+    fn default() -> Self {
+        Self {
+            close_to_tray: true,
+        }
+    }
 }
 
 /// The tray preference store: the value in force plus the write to its kv
@@ -50,7 +59,7 @@ impl TraySettingStore {
         cx.spawn(async move |this, cx| {
             if let Ok(Ok(text)) = load.await {
                 let setting = TraySetting {
-                    close_to_tray: text.as_deref() == Some(ON),
+                    close_to_tray: text.as_deref() != Some(OFF),
                 };
                 this.update(cx, |this, cx| this.loaded(setting, cx)).ok();
             }

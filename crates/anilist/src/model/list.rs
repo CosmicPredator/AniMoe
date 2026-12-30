@@ -8,7 +8,7 @@ use crate::model::airing::NextAiring;
 use crate::model::date::FuzzyDate;
 use crate::model::ids::{ListEntryId, MediaId, UserId};
 use crate::model::media::{
-    CoverImage, MediaFormat, MediaKind, MediaSeason, MediaStatus, MediaTitle,
+    CoverImage, Media, MediaFormat, MediaKind, MediaSeason, MediaStatus, MediaTitle,
 };
 use serde::{Deserialize, Serialize};
 
@@ -226,6 +226,42 @@ pub struct ListEntryMedia {
 }
 
 impl ListEntryMedia {
+    /// Display fields for a newly added entry, taken from a full details
+    /// [`Media`]. Mirrors the fields the collection query selects, so an
+    /// optimistic entry renders and filters like a loaded one until the save
+    /// response lands.
+    pub fn from_media(media: &Media) -> Self {
+        Self {
+            title: media.title.clone(),
+            synonyms: media.synonyms.clone(),
+            cover_image: media.cover_image.clone(),
+            episodes: media.episodes,
+            chapters: media.chapters,
+            volumes: media.volumes,
+            site_url: (!media.site_url.is_empty()).then(|| media.site_url.clone()),
+            format: Some(media.format),
+            genres: media.genres.clone(),
+            tags: media
+                .tags
+                .iter()
+                .filter(|tag| !tag.name.is_empty())
+                .map(|tag| ListEntryTag {
+                    name: tag.name.clone(),
+                    category: tag.category.clone(),
+                    is_adult: tag.is_adult,
+                })
+                .collect(),
+            status: Some(media.status),
+            country_of_origin: media.country_of_origin.clone(),
+            season: media.season,
+            season_year: media.season_year,
+            start_date: media.start_date,
+            average_score: media.average_score,
+            popularity: media.popularity,
+            next_airing: media.next_airing.clone(),
+        }
+    }
+
     /// Display title honouring a preference order, matching
     /// [`crate::model::media::Media::display_title`]: user preferred → romaji
     /// → english → native.

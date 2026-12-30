@@ -1,0 +1,60 @@
+{
+  "data": {
+    "Page": {
+      "pageInfo": {
+        "total": 3,
+        "perPage": 24,
+        "currentPage": 1,
+        "lastPage": 1,
+        "hasNextPage": false
+      },
+      "characters": [
+        {
+          "id": 100101,
+          "name": {
+            "full": "Frieren",
+            "native": "フリーレン",
+            "alternative": ["Frieren the Slayer"],
+            "userPreferred": "Frieren"
+          },
+          "image": {
+            "large": "https://s4.anilist.co/fixtures/character-100101-l.png",
+            "medium": "https://s4.anilist.co/fixtures/character-100101-m.png"
+          },
+          "favourites": 32000,
+          "siteUrl": "https://anilist.co/character/100101"
+        },
+        {
+          "id": 100102,
+          "name": {
+            "full": "Fern",
+            "native": "フェルン",
+            "alternative": [],
+            "userPreferred": "Fern"
+          },
+          "image": {
+            "large": "https://s4.anilist.co/fixtures/character-100102-l.png",
+            "medium": "https://s4.anilist.co/fixtures/character-100102-m.png"
+          },
+          "favourites": 28000,
+          "siteUrl": "https://anilist.co/character/100102"
+        },
+        {
+          "id": 100103,
+          "name": {
+            "full": "Stark",
+            "native": "シュタルク",
+            "alternative": [],
+            "userPreferred": "Stark"
+          },
+          "image": {
+            "large": "https://s4.anilist.co/fixtures/character-100103-l.png",
+            "medium": "https://s4.anilist.co/fixtures/character-100103-m.png"
+          },
+          "favourites": 19000,
+          "siteUrl": "https://anilist.co/character/100103"
+        }
+      ]
+    }
+  }
+}

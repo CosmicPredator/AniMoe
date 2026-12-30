@@ -91,7 +91,7 @@ pub(crate) struct SettingsView {
     font_search: MenuSearch,
     /// The font picker's menu scrollbar.
     font_scrollbar: Entity<ui::Scrollbar>,
-    /// The system-tray preference, for the Tracking pane's tray toggle.
+    /// The system-tray preference, for the General pane's tray toggle.
     tray: Entity<TraySettingStore>,
     /// The notifications store, for the General pane's desktop toggle.
     notifications: Entity<Notifications>,
@@ -549,9 +549,13 @@ impl SettingsView {
             SettingsPage::Storage => self.storage_pane(cx),
             SettingsPage::Sync => self.sync_pane(cx),
             SettingsPage::About => about_pane(cx),
-            SettingsPage::General => {
-                general_pane(&self.start_page, &self.notifications, &self.popovers, cx)
-            }
+            SettingsPage::General => general_pane(
+                &self.start_page,
+                &self.notifications,
+                &self.tray,
+                &self.popovers,
+                cx,
+            ),
         }
     }
 
@@ -614,41 +618,17 @@ impl SettingsView {
                 });
             }));
 
-        let name = |text: &'static str| {
-            div()
-                .w(theme.metrics.control * 4.)
-                .child(
-                    Label::new(text)
-                        .text_size(theme.text(Text::Small))
-                        .text_color(theme.muted_foreground),
-                )
-                .into_any_element()
-        };
         div()
             .flex()
             .flex_col()
             .children([
                 section(
                     "Track playback",
-                    vec![row(
-                        vec![
-                            name("Tracking"),
-                            div()
-                                .flex()
-                                .flex_1()
-                                .items_center()
-                                .gap_2()
-                                .child(tracking_switch)
-                                .child(
-                                    Label::new(
-                                        "Detects what mpv or VLC is playing and updates the \
-                                         episode automatically once you are near the end. Off \
-                                         by default.",
-                                    )
-                                    .text_color(theme.muted_foreground),
-                                )
-                                .into_any_element(),
-                        ],
+                    vec![setting(
+                        "Tracking",
+                        "Detects what mpv or VLC is playing and updates the \
+                         episode automatically once you are near the end.",
+                        tracking_switch,
                         cx,
                     )],
                     cx,
@@ -656,44 +636,44 @@ impl SettingsView {
                 section(
                     "Players",
                     vec![
-                        row(
-                            vec![
-                                name("VLC"),
-                                div()
-                                    .flex()
-                                    .flex_1()
-                                    .flex_wrap()
-                                    .items_center()
-                                    .gap(cx.theme().metrics.pad)
-                                    .child(vlc_switch)
-                                    .child(
-                                        div()
-                                            .w(theme.metrics.control * 3.)
-                                            .child(Field::new(&self.vlc_port, cx).label("Port")),
-                                    )
-                                    .child(div().w(theme.metrics.control * 3.).child(
+                        setting(
+                            "VLC",
+                            "Reads playback from VLC's Lua HTTP interface.",
+                            div()
+                                .flex()
+                                .flex_wrap()
+                                .items_center()
+                                .justify_end()
+                                .gap(theme.metrics.pad)
+                                .child(vlc_switch)
+                                .child(
+                                    div()
+                                        .w(theme.metrics.control * 3.)
+                                        .child(Field::new(&self.vlc_port, cx).label("Port")),
+                                )
+                                .child(
+                                    div().w(theme.metrics.control * 3.).child(
                                         Field::new(&self.vlc_password, cx).label("Password"),
-                                    ))
-                                    .child(save_players.into_any_element())
-                                    .into_any_element(),
-                            ],
+                                    ),
+                                )
+                                .child(save_players),
                             cx,
                         ),
-                        row(
-                            vec![
-                                name("mpv"),
-                                div()
-                                    .flex()
-                                    .flex_1()
-                                    .flex_wrap()
-                                    .items_center()
-                                    .gap(cx.theme().metrics.pad)
-                                    .child(mpv_switch)
-                                    .child(div().w(theme.metrics.control * 6.).child(
+                        setting(
+                            "mpv",
+                            "Reads playback from mpv's JSON IPC socket.",
+                            div()
+                                .flex()
+                                .flex_wrap()
+                                .items_center()
+                                .justify_end()
+                                .gap(theme.metrics.pad)
+                                .child(mpv_switch)
+                                .child(
+                                    div().w(theme.metrics.control * 6.).child(
                                         Field::new(&self.mpv_socket, cx).label("Socket path"),
-                                    ))
-                                    .into_any_element(),
-                            ],
+                                    ),
+                                ),
                             cx,
                         ),
                     ],
@@ -701,99 +681,44 @@ impl SettingsView {
                 ),
                 section(
                     "Threshold",
-                    vec![row(
-                        vec![
-                            name("Save at"),
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap_2()
-                                .child(
-                                    Button::new("settings-tracking-threshold-down")
-                                        .small()
-                                        .ghost()
-                                        .label("−")
-                                        .on_click(|_, _, cx| {
-                                            Tracker::global(cx).update(cx, |tracker, cx| {
-                                                tracker.step_threshold(-(THRESHOLD_STEP as i32), cx)
-                                            });
-                                        }),
-                                )
-                                .child(Label::new(SharedString::from(format!(
-                                    "{}%",
-                                    config.threshold
-                                ))))
-                                .child(
-                                    Button::new("settings-tracking-threshold-up")
-                                        .small()
-                                        .ghost()
-                                        .label("+")
-                                        .on_click(|_, _, cx| {
-                                            Tracker::global(cx).update(cx, |tracker, cx| {
-                                                tracker.step_threshold(THRESHOLD_STEP as i32, cx)
-                                            });
-                                        }),
-                                )
-                                .child(
-                                    Label::new(SharedString::from(format!(
-                                        "of the episode, in steps of {THRESHOLD_STEP}, \
-                                         between 50% and 95%"
-                                    )))
-                                    .text_color(theme.muted_foreground),
-                                )
-                                .into_any_element(),
-                        ],
+                    vec![setting(
+                        "Save at",
+                        format!(
+                            "Saves the episode once playback passes this point, in steps of \
+                             {THRESHOLD_STEP}, between 50% and 95%."
+                        ),
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                Button::new("settings-tracking-threshold-down")
+                                    .small()
+                                    .ghost()
+                                    .label("−")
+                                    .on_click(|_, _, cx| {
+                                        Tracker::global(cx).update(cx, |tracker, cx| {
+                                            tracker.step_threshold(-(THRESHOLD_STEP as i32), cx)
+                                        });
+                                    }),
+                            )
+                            .child(Label::new(SharedString::from(format!(
+                                "{}%",
+                                config.threshold
+                            ))))
+                            .child(
+                                Button::new("settings-tracking-threshold-up")
+                                    .small()
+                                    .ghost()
+                                    .label("+")
+                                    .on_click(|_, _, cx| {
+                                        Tracker::global(cx).update(cx, |tracker, cx| {
+                                            tracker.step_threshold(THRESHOLD_STEP as i32, cx)
+                                        });
+                                    }),
+                            ),
                         cx,
                     )],
-                    cx,
-                ),
-                // The tray: whether closing the window keeps the app
-                // running, so tracking and notifications continue.
-                section(
-                    "Tray",
-                    vec![
-                        row(
-                            vec![
-                                name("Close to tray"),
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap_2()
-                                    .child({
-                                        let on = self.tray.read(cx).close_to_tray();
-                                        Switch::new("settings-tray-close", on)
-                                            .name("Keep AniMoe running in the tray")
-                                            .on_click(move |_, _, cx| {
-                                                TraySettingStore::global(cx).update(
-                                                    cx,
-                                                    |store, cx| {
-                                                        store.set_close_to_tray(!on, cx);
-                                                    },
-                                                );
-                                            })
-                                    })
-                                    .child(
-                                        Label::new("Keep AniMoe running in the tray")
-                                            .text_size(theme.text(Text::Tiny))
-                                            .text_color(theme.muted_foreground),
-                                    )
-                                    .into_any_element(),
-                            ],
-                            cx,
-                        ),
-                        row(
-                            vec![
-                                Label::new(
-                                    "Closing the window keeps AniMoe running so playback \
-                                     tracking and notifications continue. Only effective \
-                                     while the desktop has a tray.",
-                                )
-                                .text_color(theme.muted_foreground)
-                                .into_any_element(),
-                            ],
-                            cx,
-                        ),
-                    ],
                     cx,
                 ),
             ])
@@ -951,16 +876,6 @@ impl SettingsView {
                 })
             });
 
-        let name = |text: &'static str| {
-            div()
-                .w(theme.metrics.control * 4.)
-                .child(
-                    Label::new(text)
-                        .text_size(theme.text(Text::Small))
-                        .text_color(theme.muted_foreground),
-                )
-                .into_any_element()
-        };
         div()
             .flex()
             .flex_col()
@@ -968,33 +883,42 @@ impl SettingsView {
                 section(
                     "Look",
                     vec![
-                        row(vec![name("Theme"), theme_bar.into_any_element()], cx),
-                        row(vec![name("Corners"), rounding_bar.into_any_element()], cx),
-                        row(vec![name("Rows"), rows_bar.into_any_element()], cx),
-                        row(vec![name("Accent"), tint_bar.into_any_element()], cx),
-                        row(
-                            vec![
-                                name("Font"),
-                                font_picker.into_any_element(),
-                                load_font.into_any_element(),
-                            ],
+                        setting("Theme", "", theme_bar, cx),
+                        setting("Corners", "", rounding_bar, cx),
+                        setting("Rows", "", rows_bar, cx),
+                        setting("Accent", "", tint_bar, cx),
+                        setting(
+                            "Font",
+                            "Bundled Inter or any installed family.",
+                            div()
+                                .flex()
+                                .flex_wrap()
+                                .items_center()
+                                .justify_end()
+                                .gap(theme.metrics.pad)
+                                .child(font_picker)
+                                .child(load_font),
                             cx,
                         ),
-                        row(
-                            vec![
-                                name("Text size"),
-                                smaller.into_any_element(),
-                                div()
-                                    .w(theme.metrics.control)
-                                    .flex()
-                                    .justify_center()
-                                    .child(Label::new(SharedString::from(format!(
-                                        "{:.0}",
-                                        look.font
-                                    ))))
-                                    .into_any_element(),
-                                larger.into_any_element(),
-                            ],
+                        setting(
+                            "Text size",
+                            "Scales the app's text.",
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .child(smaller)
+                                .child(
+                                    div()
+                                        .w(theme.metrics.control)
+                                        .flex()
+                                        .justify_center()
+                                        .child(Label::new(SharedString::from(format!(
+                                            "{:.0}",
+                                            look.font
+                                        )))),
+                                )
+                                .child(larger),
                             cx,
                         ),
                     ],
@@ -1003,11 +927,8 @@ impl SettingsView {
                 section(
                     "Motion",
                     vec![
-                        row(
-                            vec![name("Reduce motion"), stillness_bar.into_any_element()],
-                            cx,
-                        ),
-                        row(vec![name("Pace"), pace_bar.into_any_element()], cx),
+                        setting("Reduce motion", "", stillness_bar, cx),
+                        setting("Pace", "", pace_bar, cx),
                     ],
                     cx,
                 ),
@@ -1213,16 +1134,6 @@ impl SettingsView {
                 }))
         };
 
-        let name = |text: &'static str| {
-            div()
-                .w(theme.metrics.control * 4.)
-                .child(
-                    Label::new(text)
-                        .text_size(theme.text(Text::Small))
-                        .text_color(theme.muted_foreground),
-                )
-                .into_any_element()
-        };
         div()
             .flex()
             .flex_col()
@@ -1231,57 +1142,36 @@ impl SettingsView {
                 section(
                     "AniList options",
                     vec![
-                        row(
-                            vec![name("Title language"), language_picker.into_any_element()],
+                        setting(
+                            "Title language",
+                            "Preferred title language across AniList.",
+                            language_picker,
                             cx,
                         ),
-                        row(
-                            vec![name("Score format"), format_picker.into_any_element()],
+                        setting(
+                            "Score format",
+                            "How scores are entered and shown.",
+                            format_picker,
                             cx,
                         ),
-                        row(
-                            vec![
-                                name("Adult content"),
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap_2()
-                                    .child(adult)
-                                    .child(
-                                        Label::new("Show 18+ media")
-                                            .text_size(theme.text(Text::Tiny))
-                                            .text_color(theme.muted_foreground),
-                                    )
-                                    .into_any_element(),
-                            ],
+                        setting("Adult content", "Show 18+ media", adult, cx),
+                        setting(
+                            "Airing notices",
+                            "Notify when a watched show airs",
+                            airing,
                             cx,
                         ),
-                        row(
-                            vec![
-                                name("Airing notices"),
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap_2()
-                                    .child(airing)
-                                    .child(
-                                        Label::new("Notify when a watched show airs")
-                                            .text_size(theme.text(Text::Tiny))
-                                            .text_color(theme.muted_foreground),
-                                    )
-                                    .into_any_element(),
-                            ],
-                            cx,
-                        ),
-                        row(
-                            vec![
-                                name("Timezone"),
-                                Field::new(&self.timezone, cx)
-                                    .label("Offset")
-                                    .note("AniList keeps -?HH:MM; it cannot be cleared once set")
-                                    .into_any_element(),
-                                timezone_save.into_any_element(),
-                            ],
+                        setting(
+                            "Timezone",
+                            "AniList keeps -?HH:MM; it cannot be cleared once set.",
+                            div()
+                                .flex()
+                                .flex_wrap()
+                                .items_center()
+                                .justify_end()
+                                .gap(theme.metrics.pad)
+                                .child(Field::new(&self.timezone, cx).label("Offset"))
+                                .child(timezone_save),
                             cx,
                         ),
                     ],
@@ -1312,62 +1202,60 @@ impl SettingsView {
             StorageLoad::Idle | StorageLoad::Loading => None,
         };
         let waiting = || Label::new("Measuring…").text_color(theme.muted_foreground);
-        let mut size_rows = vec![row(
-            vec![
-                Label::new("Databases").into_any_element(),
-                match facts {
-                    Some(facts) => Label::new(SharedString::from(format!(
-                        "state {} + cache {}",
-                        size_label(facts.state_db_bytes),
-                        size_label(facts.cache_db_bytes),
-                    )))
-                    .into_any_element(),
-                    None => waiting().into_any_element(),
-                },
-            ],
-            cx,
-        )];
-        size_rows.push(row(
-            vec![
-                Label::new("Image cache").into_any_element(),
-                match facts {
-                    Some(facts) => Label::new(SharedString::from(format!(
-                        "{} · {} file{}",
-                        size_label(facts.image_cache_bytes),
-                        facts.image_cache_files,
-                        if facts.image_cache_files == 1 {
-                            ""
-                        } else {
-                            "s"
-                        }
-                    )))
-                    .into_any_element(),
-                    None => waiting().into_any_element(),
-                },
-            ],
-            cx,
-        ));
-        size_rows.push(row(
-            vec![
-                Button::new("settings-storage-refresh")
-                    .small()
-                    .outline()
-                    .label("Measure again")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.measure_storage(cx);
-                    }))
-                    .into_any_element(),
-                Button::new("settings-storage-clear")
-                    .small()
-                    .outline()
-                    .label("Clear image cache")
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.confirm(Confirm::ClearCache, window, cx);
-                    }))
-                    .into_any_element(),
-            ],
-            cx,
-        ));
+        let databases = match facts {
+            Some(facts) => Label::new(SharedString::from(format!(
+                "state {} + cache {}",
+                size_label(facts.state_db_bytes),
+                size_label(facts.cache_db_bytes),
+            )))
+            .text_color(theme.muted_foreground)
+            .into_any_element(),
+            None => waiting().into_any_element(),
+        };
+        let images = match facts {
+            Some(facts) => Label::new(SharedString::from(format!(
+                "{} · {} file{}",
+                size_label(facts.image_cache_bytes),
+                facts.image_cache_files,
+                if facts.image_cache_files == 1 {
+                    ""
+                } else {
+                    "s"
+                }
+            )))
+            .text_color(theme.muted_foreground)
+            .into_any_element(),
+            None => waiting().into_any_element(),
+        };
+        let size_rows = vec![
+            setting("Databases", "", databases, cx),
+            setting("Image cache", "", images, cx),
+            div()
+                .flex()
+                .flex_wrap()
+                .justify_end()
+                .w_full()
+                .gap(theme.metrics.pad)
+                .child(
+                    Button::new("settings-storage-refresh")
+                        .small()
+                        .outline()
+                        .label("Measure again")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.measure_storage(cx);
+                        })),
+                )
+                .child(
+                    Button::new("settings-storage-clear")
+                        .small()
+                        .outline()
+                        .label("Clear image cache")
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.confirm(Confirm::ClearCache, window, cx);
+                        })),
+                )
+                .into_any_element(),
+        ];
 
         div()
             .flex()
@@ -1376,24 +1264,18 @@ impl SettingsView {
                 section(
                     "Where the app keeps its data",
                     vec![
-                        row(
-                            vec![
-                                Label::new("Data folder").into_any_element(),
-                                Label::new(SharedString::from(folder.display().to_string()))
-                                    .text_color(theme.muted_foreground)
-                                    .into_any_element(),
-                            ],
+                        setting(
+                            "Data folder",
+                            "Where AniMoe keeps its databases, logs and image cache.",
+                            Label::new(SharedString::from(folder.display().to_string()))
+                                .text_color(theme.muted_foreground),
                             cx,
                         ),
-                        row(
-                            vec![
-                                Label::new("SQLite").into_any_element(),
-                                Label::new(
-                                    "state.sqlite (authoritative) + cache.sqlite (rebuildable)",
-                                )
-                                .text_color(theme.muted_foreground)
-                                .into_any_element(),
-                            ],
+                        setting(
+                            "SQLite",
+                            "Authoritative state plus a rebuildable cache.",
+                            Label::new("state.sqlite + cache.sqlite")
+                                .text_color(theme.muted_foreground),
                             cx,
                         ),
                     ],
@@ -1406,30 +1288,21 @@ impl SettingsView {
 
     /// The Sync pane: what sync actually is.
     fn sync_pane(&self, cx: &Context<Self>) -> AnyElement {
-        let theme = *cx.theme();
         section(
             "Sync",
             vec![
-                row(
-                    vec![
-                        Label::new("Source of truth").into_any_element(),
-                        Label::new(
-                            "AniList holds every list; the app keeps no offline copy to \
-                             merge, and every change is written to AniList as it happens.",
-                        )
-                        .text_color(theme.muted_foreground)
-                        .into_any_element(),
-                    ],
+                setting(
+                    "Source of truth",
+                    "AniList holds every list; the app keeps no offline copy to \
+                     merge, and every change is written to AniList as it happens.",
+                    div(),
                     cx,
                 ),
-                row(
-                    vec![
-                        Label::new(
-                            "Libraries load on sign-in and retry on reconnect. Reload a \
-                             list from its page's header.",
-                        )
-                        .into_any_element(),
-                    ],
+                setting(
+                    "Loading",
+                    "Libraries load on sign-in and retry on reconnect. Reload a \
+                     list from its page's header.",
+                    div(),
                     cx,
                 ),
             ],
@@ -1518,15 +1391,15 @@ fn score_format_label(format: state::ScoreFormat) -> &'static str {
     }
 }
 
-/// The General pane: the one desktop preference the app has today — the
-/// page it opens on — and nothing invented beyond it.
+/// The General pane: the page the app opens on, the desktop notification
+/// toggle, and whether closing the window keeps AniMoe in the tray.
 fn general_pane(
     store: &Entity<StartPageStore>,
     notifications: &Entity<Notifications>,
+    tray: &Entity<TraySettingStore>,
     popovers: &Popovers,
     cx: &Context<SettingsView>,
 ) -> AnyElement {
-    let theme = *cx.theme();
     let current = store.read(cx).page();
     let items = StartPage::ALL
         .into_iter()
@@ -1548,15 +1421,30 @@ fn general_pane(
         .name("Start page")
         .items(items);
 
-    let name = |text: &'static str| {
-        div()
-            .w(theme.metrics.control * 4.)
-            .child(
-                Label::new(text)
-                    .text_size(theme.text(Text::Small))
-                    .text_color(theme.muted_foreground),
-            )
-            .into_any_element()
+    let desktop_popups = {
+        let on = notifications.read(cx).prefs().desktop_popups;
+        Switch::new("settings-general-desktop-popups", on)
+            .name("Show desktop notifications")
+            .on_click(move |_, _, cx| {
+                Notifications::global(cx).update(cx, |store, cx| {
+                    store.set_prefs(
+                        state::NotificationPrefs {
+                            desktop_popups: !on,
+                        },
+                        cx,
+                    );
+                });
+            })
+    };
+    let close_to_tray = {
+        let on = tray.read(cx).close_to_tray();
+        Switch::new("settings-tray-close", on)
+            .name("Keep AniMoe running in the tray")
+            .on_click(move |_, _, cx| {
+                TraySettingStore::global(cx).update(cx, |store, cx| {
+                    store.set_close_to_tray(!on, cx);
+                });
+            })
     };
     div()
         .flex()
@@ -1564,67 +1452,39 @@ fn general_pane(
         .children([
             section(
                 "Start-up",
-                vec![
-                    row(vec![name("Start page"), picker.into_any_element()], cx),
-                    row(
-                        vec![
-                            Label::new("Applies the next time AniMoe starts.")
-                                .text_color(theme.muted_foreground)
-                                .into_any_element(),
-                        ],
-                        cx,
-                    ),
-                ],
+                vec![setting(
+                    "Start page",
+                    "Applied the next time AniMoe starts.",
+                    picker,
+                    cx,
+                )],
                 cx,
             ),
             // The desktop: whether AniList's notifications surface as
             // system notifications. The bell's badge counts either way.
             section(
                 "Desktop",
-                vec![
-                    row(
-                        vec![
-                            name("Notifications"),
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap_2()
-                                .child({
-                                    let on = notifications.read(cx).prefs().desktop_popups;
-                                    Switch::new("settings-general-desktop-popups", on)
-                                        .name("Show desktop notifications")
-                                        .on_click(move |_, _, cx| {
-                                            Notifications::global(cx).update(cx, |store, cx| {
-                                                store.set_prefs(
-                                                    state::NotificationPrefs {
-                                                        desktop_popups: !on,
-                                                    },
-                                                    cx,
-                                                );
-                                            });
-                                        })
-                                })
-                                .child(
-                                    Label::new("Show desktop notifications")
-                                        .text_size(theme.text(Text::Tiny))
-                                        .text_color(theme.muted_foreground),
-                                )
-                                .into_any_element(),
-                        ],
-                        cx,
-                    ),
-                    row(
-                        vec![
-                            Label::new(
-                                "New AniList notifications appear as system notifications. \
-                                 The badge updates either way.",
-                            )
-                            .text_color(theme.muted_foreground)
-                            .into_any_element(),
-                        ],
-                        cx,
-                    ),
-                ],
+                vec![setting(
+                    "Desktop notifications",
+                    "New AniList notifications appear as system notifications. The badge \
+                     updates either way.",
+                    desktop_popups,
+                    cx,
+                )],
+                cx,
+            ),
+            // The window: whether closing it keeps the app running in the
+            // tray, so playback tracking and notifications continue. Quit
+            // from the tray menu always exits the app.
+            section(
+                "Window",
+                vec![setting(
+                    "Close to tray",
+                    "Closing the window closes it while the tray icon stays; choose Quit in \
+                     the tray menu to exit AniMoe. Only effective while the desktop has a tray.",
+                    close_to_tray,
+                    cx,
+                )],
                 cx,
             ),
         ])
@@ -1761,7 +1621,58 @@ fn section(name: &'static str, rows: Vec<AnyElement>, cx: &Context<SettingsView>
         .into_any_element()
 }
 
-/// One setting row: the control and its name, wrapping when the pane is narrow.
+/// One setting row: the name and description on the left, the control or
+/// controls on the right, so every pane keeps the same two-column rhythm.
+fn setting(
+    name: impl Into<SharedString>,
+    description: impl Into<SharedString>,
+    control: impl IntoElement,
+    cx: &Context<SettingsView>,
+) -> AnyElement {
+    let theme = *cx.theme();
+    let description = description.into();
+    div()
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap(theme.metrics.inset)
+        .w_full()
+        .min_w_0()
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w_0()
+                .gap(theme.metrics.pad / 4.)
+                .child(
+                    Label::new(name)
+                        .text_size(theme.text(Text::Body))
+                        .font_weight(gpui::FontWeight::MEDIUM)
+                        .text_color(theme.foreground),
+                )
+                .when(!description.is_empty(), |column| {
+                    column.child(
+                        Label::new(description)
+                            .text_size(theme.text(Text::Small))
+                            .text_color(theme.muted_foreground),
+                    )
+                }),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_none()
+                .flex_wrap()
+                .items_center()
+                .justify_end()
+                .gap(theme.metrics.pad)
+                .child(control),
+        )
+        .into_any_element()
+}
+
+/// A plain row of related items, wrapping when the pane is narrow.
 fn row(items: Vec<AnyElement>, cx: &Context<SettingsView>) -> AnyElement {
     div()
         .flex()

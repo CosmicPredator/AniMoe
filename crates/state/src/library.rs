@@ -19,7 +19,9 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use anilist::error::ApiError;
+use anilist::model::ids::UserId;
 use anilist::model::list::CustomListRef;
+use anilist::model::media::Media;
 use anilist::{ListOps, UserRef};
 use gpui::{App, Context, Entity, EventEmitter, Task};
 use tracing as log;
@@ -351,6 +353,18 @@ impl EntryEdit {
         Some(mutation)
     }
 
+    /// The create mutation for a new entry built from `base` (an entry with
+    /// `id: None`): a `New` target carrying the draft's status always — AniList
+    /// creates an entry explicitly with `mediaId` and typically `status` — plus
+    /// every other field that differs from the baseline. Unlike [`Self::mutation`]
+    /// this never answers `None`: saving an untouched new entry still adds it
+    /// to the list.
+    pub fn create_mutation(&self, base: &MediaListEntry) -> EntryMutation {
+        let mut mutation = self.changes(base);
+        mutation.status = Some(self.status.unwrap_or(base.status));
+        mutation
+    }
+
     /// The changed fields of the draft against `base`, as a mutation whose
     /// target is still the create placeholder. Equal to the create default
     /// when nothing changed.
@@ -673,6 +687,30 @@ impl LibraryData {
         self.entries
             .iter_mut()
             .find(|entry| entry.media_id == media_id)
+    }
+
+    /// Adds a newly created entry (replacing any existing one for the same
+    /// media) before the entity re-sorts and reindexes. The buckets are rebuilt
+    /// by [`Self::apply_sort`].
+    fn insert_entry(&mut self, entry: MediaListEntry) {
+        match self.entry_mut(entry.media_id) {
+            Some(existing) => *existing = entry,
+            None => self.entries.push(entry),
+        }
+    }
+
+    /// Removes the entry for `media_id`, for a create that failed to land.
+    /// Answers whether one was removed.
+    fn remove_entry(&mut self, media_id: MediaId) -> bool {
+        let Some(index) = self
+            .entries
+            .iter()
+            .position(|entry| entry.media_id == media_id)
+        else {
+            return false;
+        };
+        self.entries.remove(index);
+        true
     }
 }
 
@@ -1111,6 +1149,88 @@ impl Library {
 
     // -------------------------------------------------------------- saving
 
+    /// The baseline entry for a media the viewer has not added yet: no server
+    /// id, the signed-in viewer's id when known, status `Planning` (the
+    /// least-committal default, and the one the create mutation sends
+    /// explicitly), empty fields, and local timestamps. Its display fields
+    /// come from the media so the optimistic entry renders and filters at
+    /// once.
+    pub fn new_entry_baseline(&self, media: &Media, cx: &App) -> MediaListEntry {
+        let now = crate::io::unix_now();
+        let user_id = self
+            .session
+            .read(cx)
+            .viewer()
+            .map(|viewer| viewer.user.id)
+            .unwrap_or(UserId(0));
+        MediaListEntry {
+            id: None,
+            user_id,
+            media_id: media.id,
+            kind: media.kind,
+            status: MediaListStatus::Planning,
+            progress: 0,
+            progress_volumes: None,
+            score: None,
+            repeat_count: 0,
+            notes: None,
+            started_at: None,
+            finished_at: None,
+            private: false,
+            hidden_from_status_lists: false,
+            custom_lists: Vec::new(),
+            server_updated_at: None,
+            created_at: Some(now),
+            local_updated_at: now,
+            media: Some(ListEntryMedia::from_media(media)),
+        }
+    }
+
+    /// Saves a new list entry for `media`: inserts the optimistic entry, sends
+    /// a create mutation, and on failure removes it again (restoring the
+    /// pre-create collection) while raising [`LibraryEvent::SaveFailed`]. On
+    /// success the saved response is merged over the optimistic entry, keeping
+    /// its local media display fields. Single-flight per media, generation
+    /// guarded, like [`Self::save_entry`].
+    pub fn save_new_entry(&mut self, media: &Media, edit: EntryEdit, cx: &mut Context<Self>) {
+        let media_id = media.id;
+        if self.pending.contains(&media_id) {
+            return;
+        }
+        let Some(data) = self.data.as_ref() else {
+            return;
+        };
+        if data.entry(media_id).is_some() {
+            return;
+        }
+        let base = self.new_entry_baseline(media, cx);
+        let mutation = edit.create_mutation(&base);
+        let mut entry = base;
+        edit.apply(&mut entry);
+        entry.created_at = Some(crate::io::unix_now());
+        let Some(data) = self.data.as_mut() else {
+            return;
+        };
+        data.insert_entry(entry);
+        data.apply_sort(self.sort, self.order);
+        self.pending.insert(media_id);
+        cx.notify();
+
+        let generation = self.generation;
+        let api = self.api.clone();
+        let io = self.io.clone();
+        let task = io.load(
+            async move {
+                Ok::<Result<MediaListEntry, ApiError>, anyhow::Error>(
+                    api.save_entry(mutation).await,
+                )
+            },
+            move |this, result, cx| this.apply_save(media_id, generation, None, result, cx),
+            cx,
+        );
+        self.save_tasks.insert(media_id, task);
+    }
+
     /// Saves an edit for the entry of `media_id`: applies it optimistically,
     /// sends the mutation, and reverts to the captured entry on failure.
     /// Single-flight per entry — a save while one is pending is ignored.
@@ -1145,7 +1265,7 @@ impl Library {
                     api.save_entry(mutation).await,
                 )
             },
-            move |this, result, cx| this.apply_save(media_id, generation, base, result, cx),
+            move |this, result, cx| this.apply_save(media_id, generation, Some(base), result, cx),
             cx,
         );
         self.save_tasks.insert(media_id, task);
@@ -1172,7 +1292,7 @@ impl Library {
         &mut self,
         media_id: MediaId,
         generation: u64,
-        base: MediaListEntry,
+        base: Option<MediaListEntry>,
         result: anyhow::Result<Result<MediaListEntry, ApiError>>,
         cx: &mut Context<Self>,
     ) {
@@ -1196,8 +1316,16 @@ impl Library {
             }
             Err(error) => {
                 if let Some(data) = self.data.as_mut() {
-                    if let Some(entry) = data.entry_mut(media_id) {
-                        *entry = base;
+                    match base {
+                        Some(base) => {
+                            if let Some(entry) = data.entry_mut(media_id) {
+                                *entry = base;
+                            }
+                        }
+                        None => {
+                            // A failed create leaves no entry behind.
+                            data.remove_entry(media_id);
+                        }
                     }
                     data.apply_sort(self.sort, self.order);
                 }

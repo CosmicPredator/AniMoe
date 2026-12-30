@@ -320,6 +320,8 @@ pub(crate) struct WireCharacterName {
     pub native: Option<String>,
     #[serde(default)]
     pub user_preferred: Option<String>,
+    #[serde(default)]
+    pub alternative: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

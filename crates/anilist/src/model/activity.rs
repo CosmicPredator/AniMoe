@@ -9,12 +9,22 @@ use crate::model::ids::{ActivityId, UserId};
 use crate::model::media::Media;
 use crate::model::user::UserAvatar;
 use serde::{Deserialize, Serialize};
-/// Minimal author reference embedded in activities.
+/// Minimal user reference embedded in activities and user search results.
+///
+/// Activity selections only populate `id`, `name` and `avatar`; user search
+/// adds the optional profile card fields. Older cached payloads lack the new
+/// fields, so they deserialize as `None`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct UserSummary {
     pub id: UserId,
     pub name: String,
     pub avatar: UserAvatar,
+    #[serde(default)]
+    pub banner_image: Option<String>,
+    #[serde(default)]
+    pub site_url: Option<String>,
+    #[serde(default)]
+    pub is_following: Option<bool>,
 }
 
 /// One activity entry; unknown `__typename` values degrade to `Unknown`.

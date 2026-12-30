@@ -11,12 +11,15 @@ pub mod list;
 pub mod media;
 pub mod notify;
 pub mod paging;
+pub mod people;
 pub mod user;
 
 pub use activity::{Activity, UserSummary};
 pub use airing::{AiringEntry, NextAiring};
 pub use date::{FuzzyDate, FuzzyDateInt};
-pub use ids::{ActivityId, ListEntryId, MediaId, NotificationId, ReviewId, UserId};
+pub use ids::{
+    ActivityId, CharacterId, ListEntryId, MediaId, NotificationId, ReviewId, StaffId, UserId,
+};
 pub use list::{
     CustomListRef, EntryMutation, EntryTarget, ListEntryMedia, MediaList, MediaListCollection,
     MediaListEntry, MediaListStatus, Patch, Score,
@@ -24,11 +27,16 @@ pub use list::{
 pub use media::{
     CharacterEdge, CharacterImage, CharacterName, CharacterRole, CoverImage, Media, MediaEdge,
     MediaFormat, MediaKind, MediaRelation, MediaSeason, MediaSource, MediaStatus, MediaTag,
-    MediaTitle, Review, ReviewFull, ReviewMedia, Staff, StaffEdge, StaffImage, StaffName, Studio,
+    MediaTitle, Review, ReviewFull, ReviewMedia, StaffEdge, StaffImage, StaffName, Studio,
 };
 pub use notify::{Notification, NotificationKind, NotificationPayload};
 pub use paging::{Page, Paged};
+pub use people::{
+    Character, CharacterMediaCredit, CharacterSummary, Staff, StaffCharacterCredit,
+    StaffMediaCredit, StaffSummary,
+};
 pub use user::{
-    ScoreFormat, StatBlock, User, UserAvatar, UserStatistics, UserTitleLanguage, Viewer,
-    ViewerOptions,
+    FormatStat, GenreStat, LengthStat, ReleaseYearStat, ScoreFormat, ScoreStat, StaffStat,
+    StartYearStat, StatBlock, StudioStat, TagStat, User, UserAvatar, UserStatistics,
+    UserTitleLanguage, Viewer, ViewerOptions, VoiceActorStat,
 };

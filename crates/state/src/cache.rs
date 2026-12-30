@@ -254,6 +254,7 @@ mod tests {
                         full: Some("Monkey D. Luffy".into()),
                         native: None,
                         user_preferred: None,
+                        alternative: vec![],
                     },
                     image: anilist::model::media::CharacterImage {
                         large: None,
@@ -303,14 +304,21 @@ mod tests {
                         chapters_read: 0,
                         volumes_read: 0,
                         statuses: vec![],
+                        ..StatBlock::default()
                     }),
                     manga: None,
                 }),
                 favourites: vec![],
+                favourite_characters: vec![],
+                favourite_staff: vec![],
                 is_following: None,
                 is_follower: None,
                 site_url: "https://anilist.co/user/cosmic".into(),
                 unread_notification_count: Some(3),
+                donator_tier: None,
+                donator_badge: None,
+                created_at: None,
+                updated_at: None,
             },
             options: ViewerOptions {
                 title_language: Some(UserTitleLanguage::Romaji),
@@ -350,6 +358,9 @@ mod tests {
             id: UserId(1),
             name: String::new(),
             avatar: UserAvatar::default(),
+            banner_image: None,
+            site_url: None,
+            is_following: None,
         };
     }
 

@@ -46,8 +46,6 @@ use crate::shared::activity_row::{ContentMode, near_bottom, request_more};
 use crate::shared::media_card::{MediaCard, Step, step_control_sized};
 use crate::shared::status::Status;
 
-/// How many airing entries the timeline lays out.
-const AIRING_SHOWN: usize = 6;
 /// How many cards a shelf lays out.
 const SHELF_SHOWN: usize = 10;
 /// The fallback glyphs an avatar and a vacancy stand in with.
@@ -584,7 +582,6 @@ impl HomeView {
         let body = collection.display(cx, strip_skeleton, |entries, cx| {
             let items: Vec<AnyElement> = airing_of(entries)
                 .into_iter()
-                .take(AIRING_SHOWN)
                 .enumerate()
                 .map(|(index, (kind, media_id, entry))| {
                     airing_item(kind, media_id, &entry, index, cx)
@@ -625,60 +622,67 @@ impl HomeView {
         let strip = self.strip.clone();
         let glide = self.strip_glide.clone();
         let (at, reach) = (strip_at(&self.strip), strip_reach(&self.strip));
+        // The washes sit outside the scroller so they stay pinned to the
+        // viewport's ends while the timeline scrolls beneath them; inside it
+        // they would stick to the row and ride across the items.
         div()
-            .id("home-airing-strip")
             .relative()
             .w_full()
-            .overflow_x_scroll()
-            .track_scroll(&strip)
-            .on_scroll(move |event: &ScrollEvent, window, cx| {
-                // gpui has already moved the row by the time this runs, so a
-                // row with nowhere to go is the one case where the page
-                // behind still gets the wheel. Anywhere else the strip keeps
-                // it and glides, the way a tab bar does.
-                if strip.max_offset().x <= Pixels::ZERO {
-                    return;
-                }
-                match event.delta.precise() {
-                    true => glide.sync(&strip),
-                    // Reduce-motion rule: a wheel step lands where gpui put it, no glide.
-                    false if cx.reduce_motion() => glide.sync(&strip),
-                    false => glide.nudge(&strip, window),
-                }
-                cx.stop_propagation();
-            })
             .child(
                 div()
-                    .w(row_w + tail)
-                    .h(strip_height(cx))
-                    .relative()
-                    // The rail runs behind the items and fades out after the
-                    // last dot, so a short schedule tails away instead of
-                    // stopping dead.
+                    .id("home-airing-strip")
+                    .w_full()
+                    .overflow_x_scroll()
+                    .track_scroll(&strip)
+                    .on_scroll(move |event: &ScrollEvent, window, cx| {
+                        // gpui has already moved the row by the time this runs, so a
+                        // row with nowhere to go is the one case where the page
+                        // behind still gets the wheel. Anywhere else the strip keeps
+                        // it and glides, the way a tab bar does.
+                        if strip.max_offset().x <= Pixels::ZERO {
+                            return;
+                        }
+                        match event.delta.precise() {
+                            true => glide.sync(&strip),
+                            // Reduce-motion rule: a wheel step lands where gpui put it, no glide.
+                            false if cx.reduce_motion() => glide.sync(&strip),
+                            false => glide.nudge(&strip, window),
+                        }
+                        cx.stop_propagation();
+                    })
                     .child(
                         div()
-                            .absolute()
-                            .left_0()
-                            .top(rail_y)
-                            .w(row_w)
-                            .h(RAIL_THICKNESS)
-                            .rounded_full()
-                            .bg(theme.border),
-                    )
-                    .child(
-                        div()
-                            .absolute()
-                            .left(row_w)
-                            .top(rail_y)
-                            .w(tail)
-                            .h(RAIL_THICKNESS)
-                            .bg(linear_gradient(
-                                90.,
-                                linear_color_stop(theme.border.opacity(1.), 0.),
-                                linear_color_stop(theme.border.opacity(0.), 1.),
-                            )),
-                    )
-                    .child(div().flex().items_start().gap(gap).children(items)),
+                            .w(row_w + tail)
+                            .h(strip_height(cx))
+                            .relative()
+                            // The rail runs behind the items and fades out after the
+                            // last dot, so a short schedule tails away instead of
+                            // stopping dead.
+                            .child(
+                                div()
+                                    .absolute()
+                                    .left_0()
+                                    .top(rail_y)
+                                    .w(row_w)
+                                    .h(RAIL_THICKNESS)
+                                    .rounded_full()
+                                    .bg(theme.border),
+                            )
+                            .child(
+                                div()
+                                    .absolute()
+                                    .left(row_w)
+                                    .top(rail_y)
+                                    .w(tail)
+                                    .h(RAIL_THICKNESS)
+                                    .bg(linear_gradient(
+                                        90.,
+                                        linear_color_stop(theme.border.opacity(1.), 0.),
+                                        linear_color_stop(theme.border.opacity(0.), 1.),
+                                    )),
+                            )
+                            .child(div().flex().items_start().gap(gap).children(items)),
+                    ),
             )
             // The edge washes: a strip of the page's own ground melting over
             // whichever end still has schedule behind it.

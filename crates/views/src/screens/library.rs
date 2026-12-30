@@ -8,8 +8,6 @@
 //! state (the open tab, the open editor). Saves are the library's business;
 //! the screen only toasts a failure the library reports.
 
-mod editor;
-
 use std::cmp::Ordering;
 use std::rc::Rc;
 
@@ -25,25 +23,22 @@ use input::{LIBRARY_CONTEXT, NextLibraryStatus, PreviousLibraryStatus, ToggleLib
 use router::{Destination, LibraryTab, MediaKind, navigate};
 use state::{
     EntryEdit, Library, LibraryEvent, LibraryFilter, LibrarySort, LibraryState, LibraryViewMode,
-    MediaId, MediaListEntry, MediaListStatus, Network, Session, SortOrder,
+    Media, MediaId, MediaListEntry, MediaListStatus, Network, Session, SortOrder,
 };
 use ui::{
-    ActiveTheme as _, Artwork, Button, Cell, Checkbox, ColumnSpec, DatePicker, Deck, Field, Form,
-    IconButton, Input, LEADING, Label, Menu, MenuItem, MiddleScrolling as _, Modal, ModalFocus,
-    Notice, Picker, Popovers, Popup, Scrollbar, Scroller, Sort, Sorting, Switch, TabBar,
-    TableDelegate, TableEvent, TableSource, TableState, Text, Vacancy, Viewport, Width, rank,
-    table, tabular,
+    ActiveTheme as _, Artwork, Button, Cell, ColumnSpec, Deck, Input, LEADING, Label, Menu,
+    MenuItem, MiddleScrolling as _, Modal, ModalFocus, Notice, Picker, Popovers, Popup, Scrollbar,
+    Scroller, Sort, Sorting, TabBar, TableDelegate, TableEvent, TableSource, TableState, Text,
+    Vacancy, Viewport, Width, rank, table, tabular,
 };
 
 use crate::chrome::{Chrome, ToastStack, toasts::ToastRequest};
 use crate::shared::context_menu;
+use crate::shared::entry_editor::{self, EntryEditorHost, EntryEditorState, title_of, total_of};
 use crate::shared::media_card::{self, MediaCard};
-use crate::shared::status::Status;
 use crate::shells::shell_context;
 
 use super::library_filter;
-
-use editor::Editing;
 
 /// How wide the library search field may grow before the controls follow it.
 const SEARCH_WIDTH: Pixels = px(400.);
@@ -64,38 +59,6 @@ fn filter_of(tab: LibraryTab) -> MediaListStatus {
     }
 }
 
-/// The view-side status a wire status names, or `None` for the unknown one.
-fn view_status(status: MediaListStatus) -> Option<Status> {
-    Some(match status {
-        MediaListStatus::Current => Status::Current,
-        MediaListStatus::Planning => Status::Planning,
-        MediaListStatus::Completed => Status::Completed,
-        MediaListStatus::Paused => Status::Paused,
-        MediaListStatus::Dropped => Status::Dropped,
-        MediaListStatus::Repeating => Status::Repeating,
-        MediaListStatus::Unknown => return None,
-    })
-}
-
-/// The wire status a view-side status stands for.
-fn wire_status(status: Status) -> MediaListStatus {
-    match status {
-        Status::Current => MediaListStatus::Current,
-        Status::Planning => MediaListStatus::Planning,
-        Status::Completed => MediaListStatus::Completed,
-        Status::Paused => MediaListStatus::Paused,
-        Status::Dropped => MediaListStatus::Dropped,
-        Status::Repeating => MediaListStatus::Repeating,
-    }
-}
-
-/// The display title of an entry's media, or `None` without media fields,
-/// titled in the account's chosen language.
-fn title_of(entry: &MediaListEntry, cx: &App) -> Option<String> {
-    let media = entry.media.as_ref()?;
-    state::display_title(&media.title, state::title_language(cx))
-}
-
 /// The cover address of an entry's media, best size first.
 fn cover_of(entry: &MediaListEntry) -> Option<SharedString> {
     let cover = &entry.media.as_ref()?.cover_image;
@@ -105,15 +68,6 @@ fn cover_of(entry: &MediaListEntry) -> Option<SharedString> {
         .or(cover.large.as_deref())
         .or(cover.medium.as_deref())
         .map(SharedString::from)
-}
-
-/// The length the progress counts against for a kind.
-fn total_of(entry: &MediaListEntry, kind: MediaKind) -> Option<u32> {
-    let media = entry.media.as_ref()?;
-    match kind {
-        MediaKind::Anime => media.episodes,
-        MediaKind::Manga => media.chapters,
-    }
 }
 
 /// Maps a wire order to the table's order vocabulary.
@@ -477,8 +431,7 @@ pub struct LibraryView {
     /// The library search field; its text follows the active kind's query.
     search: Entity<Input>,
     table: Entity<TableState<LibrarySource>>,
-    editing: Option<Editing>,
-    editor_focus: ModalFocus,
+    editor: EntryEditorState,
     /// The filter the open filter dialog edits. It reaches the library only on Apply.
     filter_draft: Option<LibraryFilter>,
     filter_focus: ModalFocus,
@@ -607,8 +560,7 @@ impl LibraryView {
             table_bar,
             search,
             table,
-            editing: None,
-            editor_focus: ModalFocus::new(cx),
+            editor: EntryEditorState::new(cx),
             filter_draft: None,
             filter_focus: ModalFocus::new(cx),
             card_menu: None,
@@ -628,14 +580,12 @@ impl LibraryView {
 
     /// Whether the entry editor holds an entry open.
     pub fn is_editing(&self) -> bool {
-        self.editing.is_some()
+        self.editor.is_editing()
     }
 
     /// The progress field of the open editor, for the harness.
     pub fn editing_progress(&self) -> Option<Entity<Input>> {
-        self.editing
-            .as_ref()
-            .map(|editing| editing.progress.clone())
+        self.editor.editing_progress()
     }
 
     /// The sort the table currently shows, as the library names it. The two
@@ -696,8 +646,7 @@ impl LibraryView {
     /// than restored.
     pub fn dismiss(&mut self, cx: &mut Context<Self>) {
         self.card_menu = None;
-        if self.editing.take().is_some() {
-            self.editor_focus.clear();
+        if self.editor.dismiss() {
             cx.notify();
         }
         if self.filter_draft.take().is_some() {
@@ -741,30 +690,25 @@ impl LibraryView {
     /// focus — for callers that have no window, such as the table's own
     /// events. The modal takes the focus as it first renders.
     pub fn begin_edit(&mut self, media_id: MediaId, cx: &mut Context<Self>) {
-        if self.editing.is_some() {
+        if self.editor.is_editing() {
             return;
         }
         let Some(entry) = self.library.read(cx).entry(media_id).cloned() else {
             return;
         };
         let list_names = self.library.read(cx).custom_list_names(cx);
-        self.editing = Some(Editing::new(
-            media_id,
-            &entry,
-            self.kind,
-            list_names,
-            &self.popovers,
-            cx,
-        ));
+        entry_editor::open_existing(self, media_id, &entry, list_names, cx);
         cx.notify();
     }
 
     /// Opens the editor for the entry of `media_id` and takes the focus for it
     /// at once — for the grid's card clicks, which carry the window.
     pub fn edit_entry(&mut self, media_id: MediaId, window: &mut Window, cx: &mut Context<Self>) {
-        if self.editing.is_none() {
+        if !self.editor.is_editing() {
             self.begin_edit(media_id, cx);
-            self.editor_focus.enter(window, cx);
+            if self.editor.is_editing() {
+                self.editor.enter_focus(window, cx);
+            }
         }
     }
 
@@ -773,55 +717,7 @@ impl LibraryView {
     /// if the save fails. The first field that does not read marks itself
     /// invalid and stops the commit; a fixed field is unmarked on the next try.
     pub fn commit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(editing) = self.editing.as_ref() else {
-            return;
-        };
-        let media_id = editing.media_id;
-        for input in editing.inputs() {
-            input.update(cx, |input, cx| input.set_invalid(false, cx));
-        }
-        let edit = match editing.draft(cx) {
-            Ok(edit) => edit,
-            Err(input) => {
-                input.update(cx, |input, cx| input.set_invalid(true, cx));
-                return;
-            }
-        };
-
-        self.editor_focus.release(window, cx);
-        self.editing = None;
-        cx.notify();
-        self.library
-            .update(cx, |library, cx| library.save_entry(media_id, edit, cx));
-    }
-
-    /// Applies `change` to the open editor's drafts and redraws the modal.
-    fn edit_draft(&mut self, change: impl FnOnce(&mut Editing), cx: &mut Context<Self>) {
-        if let Some(editing) = self.editing.as_mut() {
-            change(editing);
-        }
-        cx.notify();
-    }
-
-    /// Empties the start date, or the finish date when `finished` is set.
-    fn clear_date(&mut self, finished: bool, cx: &mut Context<Self>) {
-        if let Some(editing) = self.editing.as_ref() {
-            let dates = match finished {
-                true => &editing.finished,
-                false => &editing.started,
-            };
-            dates.update(cx, |picker, cx| picker.clear(cx));
-        }
-        cx.notify();
-    }
-
-    /// Closes the editor without saving, handing the focus back after the
-    /// frame — for Escape, the backdrop and the Cancel answer.
-    fn close_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.editing.take().is_some() {
-            self.editor_focus.leave(window, cx);
-            cx.notify();
-        }
+        entry_editor::commit_editor(self, window, cx);
     }
 
     // ------------------------------------------------------------ filtering
@@ -877,36 +773,6 @@ impl LibraryView {
             .update(cx, |library, cx| library.set_filter(draft, cx));
         self.filter_focus.leave(window, cx);
         cx.notify();
-    }
-
-    /// Steps the progress field by one entry, clamped to what is known.
-    fn step_progress(&mut self, step: i32, cx: &mut Context<Self>) {
-        let Some(editing) = self.editing.as_ref() else {
-            return;
-        };
-        let text = editing.progress.read(cx).text().trim().to_owned();
-        let current = text.parse::<u32>().unwrap_or(0);
-        let total = editing.total.unwrap_or(u32::MAX);
-        let next = (current as i64 + step as i64).clamp(0, total as i64) as u32;
-        editing
-            .progress
-            .update(cx, |input, cx| input.set_text(next.to_string(), cx));
-    }
-
-    /// Steps the volumes field by one volume, clamped to the media's known
-    /// count. Manga entries only; an anime editor has no volumes field.
-    fn step_volumes(&mut self, step: i32, cx: &mut Context<Self>) {
-        let Some(editing) = self.editing.as_ref() else {
-            return;
-        };
-        let Some(volumes) = &editing.volumes else {
-            return;
-        };
-        let text = volumes.read(cx).text().trim().to_owned();
-        let current = text.parse::<u32>().unwrap_or(0);
-        let total = editing.volumes_total.unwrap_or(u32::MAX);
-        let next = (current as i64 + step as i64).clamp(0, total as i64) as u32;
-        volumes.update(cx, |input, cx| input.set_text(next.to_string(), cx));
     }
 
     // ------------------------------------------------------------ actions
@@ -1406,339 +1272,30 @@ impl LibraryView {
         .spoken("library-offline")
         .into_any_element()
     }
+}
 
-    /// The entry editor as a modal: the status picker, then a form of the
-    /// stepped progress, score and repeat fields, the start and finish dates,
-    /// the custom lists and the two toggles, with Cancel and Save. Enter
-    /// commits and Escape cancels through the modal's form context; Tab walks
-    /// the form's fields in order.
-    fn editor(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Modal {
-        self.editor_focus.enter(window, cx);
-        let Some(editing) = self.editing.as_ref() else {
-            // The editor is drawn only while it is open; this cannot run, but
-            // it keeps the borrow checker honest about the path.
-            return Modal::new("library-editor", SharedString::default());
-        };
-        let title = editing.title.clone();
-        let current = view_status(editing.status).unwrap_or(Status::Current);
-        let progress = editing.progress.clone();
-        let volumes = editing.volumes.clone();
-        let score = editing.score.clone();
-        let repeat = editing.repeat.clone();
-        let started = editing.started.clone();
-        let finished = editing.finished.clone();
-        let notes = editing.notes.clone();
-        let (private, hidden) = (editing.private, editing.hidden);
-        let lists: Vec<(String, bool)> = editing
-            .lists
-            .iter()
-            .map(|list| (list.name.clone(), list.checked))
-            .collect();
-
-        let dismiss = cx.listener(|this, _: &ClickEvent, window, cx| {
-            this.close_editor(window, cx);
-        });
-        let clear_started = cx.listener(|this, _: &ClickEvent, _, cx| this.clear_date(false, cx));
-        let clear_finished = cx.listener(|this, _: &ClickEvent, _, cx| this.clear_date(true, cx));
-        let save = cx.listener(|this, _: &ClickEvent, window, cx| this.commit(window, cx));
-        let step_down = cx.listener(|this, _, _, cx| this.step_progress(-1, cx));
-        let step_up = cx.listener(|this, _, _, cx| this.step_progress(1, cx));
-        let volume_down = cx.listener(|this, _, _, cx| this.step_volumes(-1, cx));
-        let volume_up = cx.listener(|this, _, _, cx| this.step_volumes(1, cx));
-        // The progress field counts episodes for anime and chapters for manga,
-        // which is what the wire's `progress` holds for each kind.
-        let progress_label = match self.kind {
-            MediaKind::Anime => "Progress",
-            MediaKind::Manga => "Chapters",
-        };
-
-        let status_items: Vec<MenuItem> = Status::ALL
-            .into_iter()
-            .enumerate()
-            .map(|(index, status)| {
-                let said = status.name_on(self.kind);
-                let wire = wire_status(status);
-                MenuItem::new(("library-editor-status", index), said)
-                    .checked(status == current)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        if let Some(editing) = this.editing.as_mut() {
-                            editing.status = wire;
-                        }
-                        cx.notify();
-                    }))
-            })
-            .collect();
-        let status_picker = Picker::plain(
-            "library-editor-status",
-            &self.popovers,
-            current.name_on(self.kind),
-        )
-        .items(status_items);
-
-        let theme = *cx.theme();
-        // The clamps are re-evaluated from the field's CURRENT text every
-        // render, so typing "0" disables the minus at once — not only after
-        // a step pressed the clamp.
-        let current = editing
-            .progress
-            .read(cx)
-            .text()
-            .trim()
-            .parse::<u32>()
-            .unwrap_or(0);
-        let steps = div()
-            .flex()
-            .flex_none()
-            .gap(theme.metrics.pad / 4.)
-            .child(
-                IconButton::new("library-progress-down", icons::path("icons/minus.svg"))
-                    .small()
-                    .name("One less")
-                    .disabled(current == 0)
-                    .on_click(step_down),
-            )
-            .child(
-                IconButton::new("library-progress-up", icons::path("icons/plus.svg"))
-                    .small()
-                    .name("One more")
-                    .disabled(editing.total.is_some_and(|total| current >= total))
-                    .on_click(step_up),
-            );
-        // The volumes stepper clamps the same way, against the manga's known
-        // volume count, and stands only in a manga editor.
-        let volume_steps = editing.volumes.as_ref().map(|volumes| {
-            let at = volumes.read(cx).text().trim().parse::<u32>().unwrap_or(0);
-            div()
-                .flex()
-                .flex_none()
-                .gap(theme.metrics.pad / 4.)
-                .child(
-                    IconButton::new("library-volumes-down", icons::path("icons/minus.svg"))
-                        .small()
-                        .name("One less")
-                        .disabled(at == 0)
-                        .on_click(volume_down),
-                )
-                .child(
-                    IconButton::new("library-volumes-up", icons::path("icons/plus.svg"))
-                        .small()
-                        .name("One more")
-                        .disabled(editing.volumes_total.is_some_and(|total| at >= total))
-                        .on_click(volume_up),
-                )
-        });
-
-        let form = Form::new("library-editor-form")
-            .field(Field::new(&progress, cx).label(progress_label).end(steps));
-        let form = match (&volumes, volume_steps) {
-            (Some(volumes), Some(steps)) => {
-                form.field(Field::new(volumes, cx).label("Volumes").end(steps))
-            }
-            _ => form,
-        };
-        let form = form
-            .row([
-                Field::new(&score, cx)
-                    .label("Score")
-                    .note(state::score_hint(state::score_format(cx))),
-                Field::new(&repeat, cx).label("Repeat"),
-            ])
-            .child(
-                div()
-                    .grid()
-                    .grid_cols(2)
-                    .gap(theme.metrics.pad)
-                    .child(date_column(
-                        "Started",
-                        clear_button("library-clear-started", clear_started),
-                        started,
-                        cx,
-                    ))
-                    .child(date_column(
-                        "Finished",
-                        clear_button("library-clear-finished", clear_finished),
-                        finished,
-                        cx,
-                    )),
-            )
-            .field(Field::new(&notes, cx).label("Notes"));
-        let form = match lists.is_empty() {
-            true => form,
-            false => form.child(list_choices(
-                lists
-                    .into_iter()
-                    .enumerate()
-                    .map(|(index, (name, checked))| {
-                        Checkbox::new(("library-editor-list", index), checked)
-                            .label(name)
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.edit_draft(
-                                    |editing| {
-                                        if let Some(list) = editing.lists.get_mut(index) {
-                                            list.checked = !list.checked;
-                                        }
-                                    },
-                                    cx,
-                                )
-                            }))
-                    })
-                    .collect(),
-                cx,
-            )),
-        };
-        let toggles = div()
-            .flex()
-            .flex_col()
-            .gap(theme.metrics.pad)
-            .child(toggle_row(
-                "library-editor-private",
-                "Private",
-                private,
-                cx.listener(|this, _: &ClickEvent, _, cx| {
-                    this.edit_draft(|editing| editing.private = !editing.private, cx)
-                }),
-                cx,
-            ))
-            .child(toggle_row(
-                "library-editor-hidden",
-                "Hidden from status lists",
-                hidden,
-                cx.listener(|this, _: &ClickEvent, _, cx| {
-                    this.edit_draft(|editing| editing.hidden = !editing.hidden, cx)
-                }),
-                cx,
-            ));
-
-        Modal::new("library-editor", format!("Edit {title}"))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(theme.metrics.pad)
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .child(Label::new("Status").text_size(theme.text(Text::Small))),
-                    )
-                    .child(div().flex_none().child(status_picker)),
-            )
-            .child(form.child(toggles))
-            .action(
-                Button::new("library-editor-cancel")
-                    .ghost()
-                    .label("Cancel")
-                    .on_click(dismiss),
-            )
-            .action(
-                Button::new("library-editor-save")
-                    .primary()
-                    .label("Save")
-                    .on_click(save),
-            )
-            .close_button()
-            .focus(self.editor_focus.handle())
-            .on_dismiss(cx.listener(|this, _: &(), window, cx| this.close_editor(window, cx)))
-            .on_submit(cx.listener(|this, _: &(), window, cx| this.commit(window, cx)))
+impl EntryEditorHost for LibraryView {
+    fn editor_state(&self) -> &EntryEditorState {
+        &self.editor
     }
-}
 
-/// A group heading in the editor, styled as a field's label, with `aside` at
-/// the end of its line.
-fn heading(label: impl Into<SharedString>, aside: impl IntoElement, cx: &App) -> AnyElement {
-    let label = label.into();
-    let theme = *cx.theme();
-    let body = theme.text(Text::Body);
-    div()
-        .flex()
-        .items_center()
-        .justify_between()
-        .gap_2()
-        .child(
-            div()
-                .min_w_0()
-                .text_size(body)
-                .line_height(body)
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(theme.foreground)
-                .child(label),
-        )
-        .child(aside)
-        .into_any_element()
-}
+    fn editor_state_mut(&mut self) -> &mut EntryEditorState {
+        &mut self.editor
+    }
 
-/// One date of the editor's pair: its heading with `clear` at the end, and its picker under it.
-/// The column may shrink below the picker's width, so the pair never overflows the modal.
-fn date_column(
-    label: impl Into<SharedString>,
-    clear: IconButton,
-    picker: Entity<DatePicker>,
-    cx: &App,
-) -> AnyElement {
-    div()
-        .flex()
-        .flex_col()
-        .gap_1p5()
-        .min_w_0()
-        .child(heading(label, clear, cx))
-        .child(picker)
-        .into_any_element()
-}
+    fn editor_kind(&self) -> MediaKind {
+        self.kind
+    }
 
-/// The button that empties a date, at the end of its heading.
-fn clear_button(
-    id: &'static str,
-    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-) -> IconButton {
-    IconButton::new(id, icons::path("icons/x.svg"))
-        .small()
-        .name("Clear")
-        .on_click(on_click)
-}
+    fn save_editor(&mut self, media_id: MediaId, edit: EntryEdit, cx: &mut Context<Self>) {
+        self.library
+            .update(cx, |library, cx| library.save_entry(media_id, edit, cx));
+    }
 
-/// The viewer's custom lists, one checkbox each under their heading.
-fn list_choices(choices: Vec<Checkbox>, cx: &App) -> AnyElement {
-    let theme = *cx.theme();
-    div()
-        .flex()
-        .flex_col()
-        .gap_1p5()
-        .child(heading("Custom lists", div(), cx))
-        .child(
-            div()
-                .flex()
-                .flex_wrap()
-                .gap(theme.metrics.pad)
-                .children(choices),
-        )
-        .into_any_element()
-}
-
-/// A toggle in the editor: its label at the start of the row, its switch at
-/// the end.
-fn toggle_row(
-    id: &'static str,
-    label: impl Into<SharedString>,
-    checked: bool,
-    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-    cx: &App,
-) -> AnyElement {
-    let label = label.into();
-    let theme = *cx.theme();
-    div()
-        .flex()
-        .items_center()
-        .justify_between()
-        .gap_2()
-        .child(
-            div()
-                .min_w_0()
-                .text_size(theme.text(Text::Body))
-                .text_color(theme.foreground)
-                .child(label.clone()),
-        )
-        .child(Switch::new(id, checked).name(label).on_click(on_click))
-        .into_any_element()
+    fn save_new_editor(&mut self, media: &Media, edit: EntryEdit, cx: &mut Context<Self>) {
+        self.library
+            .update(cx, |library, cx| library.save_new_entry(media, edit, cx));
+    }
 }
 
 impl Render for LibraryView {
@@ -1780,7 +1337,10 @@ impl Render for LibraryView {
             }
         };
         let offline = Network::lost(cx) && matches!(state, LibraryState::Ready);
-        let editor = self.editing.is_some().then(|| self.editor(window, cx));
+        let editor = self
+            .editor
+            .is_editing()
+            .then(|| entry_editor::editor_modal(self, window, cx));
         let filter = self.filter_dialog(window, cx);
         let card_menu = self.card_menu_popup(cx);
 
