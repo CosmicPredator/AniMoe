@@ -16,7 +16,7 @@ concurrency:
 jobs:
   prepare:
     name: Resolve version
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     outputs:
       release_tag: ${{ steps.version.outputs.release_tag }}
       version: ${{ steps.version.outputs.version }}
@@ -41,7 +41,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: ubuntu-24.04
+          - runner: ubuntu-latest
             arch: x64
           - runner: ubuntu-26.04-arm
             arch: arm64
@@ -306,7 +306,7 @@ jobs:
   release:
     name: GitHub Release
     needs: [prepare, build-linux, build-macos, build-windows]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
@@ -397,7 +397,7 @@ jobs:
     name: Publish animoe-bin to AUR
     needs: [prepare, release]
     if: needs.prepare.outputs.is_tag == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
