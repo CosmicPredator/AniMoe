@@ -1,6 +1,10 @@
-# AniMoe
+<p align="center">
+  <img src="assets/icon/dev.animoe.png" alt="AniMoe logo" width="160">
+</p>
 
-A native desktop client for [AniList](https://anilist.co), built in Rust with GPUI.
+<h1 align="center">AniMoe</h1>
+
+<p align="center">A native desktop client for <a href="https://anilist.co">AniList</a>, built in Rust with GPUI.</p>
 
 > **Work in progress.** AniMoe is under active development. Features are incomplete or changing, and there are no stability guarantees yet — expect rough edges and breaking changes.
 
