@@ -25,9 +25,10 @@ pub use list::{
     MediaListEntry, MediaListStatus, Patch, Score,
 };
 pub use media::{
-    CharacterEdge, CharacterImage, CharacterName, CharacterRole, CoverImage, Media, MediaEdge,
-    MediaFormat, MediaKind, MediaRelation, MediaSeason, MediaSource, MediaStatus, MediaTag,
-    MediaTitle, Review, ReviewFull, ReviewMedia, StaffEdge, StaffImage, StaffName, Studio,
+    CharacterEdge, CharacterImage, CharacterName, CharacterRole, CountryCode, CoverImage,
+    MEDIA_GENRES, Media, MediaAdvancedQuery, MediaEdge, MediaFormat, MediaKind, MediaRelation,
+    MediaSearchFilters, MediaSeason, MediaSort, MediaSource, MediaStatus, MediaTag, MediaTitle,
+    Review, ReviewFull, ReviewMedia, StaffEdge, StaffImage, StaffName, Studio,
 };
 pub use notify::{Notification, NotificationKind, NotificationPayload};
 pub use paging::{Page, Paged};

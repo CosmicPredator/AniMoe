@@ -10,20 +10,25 @@
 //! users — paint as independent sections: a slow, empty or failed channel
 //! never blanks the others. The media scopes show the media grid alone and the
 //! people scopes show their own grid of people cards.
+//!
+//! The pane arrives and leaves with a quick fade, scale and rise over a
+//! frosted backdrop, reversing from where it stands if reopened mid-exit and
+//! snapping under reduced motion. With the Blur UI setting on its fill is
+//! translucent over a saturated blur; off, it falls back to an opaque popover.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui::accesskit::Role;
 use gpui::prelude::*;
 use gpui::{
     AnyElement, App, Context, ElementId, Entity, FocusHandle, Focusable, IntoElement, MouseButton,
-    Pixels, Point, Render, ScrollHandle, SharedString, Task, Window, div,
+    Pixels, Point, Render, ScrollHandle, SharedString, Task, Window, div, point, px,
 };
 use router::{Destination, MediaKind, navigate};
 use state::{Media, MediaKind as StoreKind, Search, SearchChannel, SearchScope, SearchState};
 use ui::{
-    ActiveTheme as _, Button, Dismiss, FORM_CONTEXT, IconButton, Input, ModalFocus, Scrollbar,
-    Scroller, Submit, TabBar, Vacancy,
+    ActiveTheme as _, Button, Dismiss, FORM_CONTEXT, Glass as _, IconButton, Input, ModalFocus,
+    Motion, Scrollbar, Scroller, Submit, TabBar, Vacancy, blurring, ease_out_cubic, pane_fill,
 };
 
 use crate::screens::home::section_frame;
@@ -42,6 +47,86 @@ const SEARCH_DEBOUNCE: Duration = Duration::from_millis(220);
 /// The floating panel's share of the window's width and height.
 const POPUP_WIDTH_SHARE: f32 = 0.72;
 const POPUP_HEIGHT_SHARE: f32 = 0.68;
+/// How far the panel scales up from as it arrives.
+const POPUP_SCALE: f32 = 0.96;
+/// How far below its rest the panel starts, rising into place.
+const POPUP_RISE: Pixels = px(8.);
+
+/// The popup's presence on its way in or out: a linear level from 0 gone to 1 shown.
+/// A reversal mid-flight turns back from wherever the level stands, so reopening while
+/// the exit runs never jumps.
+struct Presence {
+    target: f32,
+    from: f32,
+    since: Option<Instant>,
+    span: Duration,
+}
+
+impl Presence {
+    fn new() -> Self {
+        Self {
+            target: 0.,
+            from: 0.,
+            since: None,
+            span: Duration::ZERO,
+        }
+    }
+
+    /// Where the presence stands now, before easing.
+    fn level(&self) -> f32 {
+        let Some(since) = self.since else {
+            return self.from;
+        };
+        let passed = since.elapsed().as_secs_f32() / self.span.as_secs_f32().max(f32::EPSILON);
+        self.from + (self.target - self.from) * passed.clamp(0., 1.)
+    }
+
+    /// Turns toward `target` from wherever it stands, over `span`. Reduced motion lands at
+    /// once; a run already heading to `target` carries on untouched.
+    fn turn(&mut self, target: f32, span: Duration, still: bool) {
+        if still || span.is_zero() {
+            self.snap(target);
+            return;
+        }
+        if self.target == target {
+            return;
+        }
+        self.from = self.level();
+        self.target = target;
+        self.span = span;
+        self.since = Some(Instant::now());
+    }
+
+    fn snap(&mut self, target: f32) {
+        self.target = target;
+        self.from = target;
+        self.since = None;
+        self.span = Duration::ZERO;
+    }
+
+    /// Steps the clock for this frame and returns the current level, asking for the next
+    /// frame while the run lasts.
+    fn tick(&mut self, window: &mut Window, cx: &App) -> f32 {
+        if cx.reduce_motion() && self.since.is_some() {
+            self.snap(self.target);
+            return self.target;
+        }
+        let level = self.level();
+        if let Some(since) = self.since {
+            if since.elapsed() >= self.span {
+                self.snap(self.target);
+                return self.target;
+            }
+            window.request_animation_frame();
+        }
+        level
+    }
+
+    /// Whether anything of the popup is still on screen, including an exit in flight.
+    fn visible(&self) -> bool {
+        self.target > 0. || self.level() > 0.
+    }
+}
 
 pub(crate) struct SearchView {
     store: Entity<Search>,
@@ -52,6 +137,10 @@ pub(crate) struct SearchView {
     focus: ModalFocus,
     /// Whether the popup is showing over the current page.
     open: bool,
+    /// The popup's entry and exit clock.
+    presence: Presence,
+    /// Finishes the exit and tells the shell to drop the popup.
+    exit: Option<Task<()>>,
     /// The pending debounced query update; replaced on each keystroke.
     debounce: Option<Task<()>>,
 }
@@ -106,13 +195,16 @@ impl SearchView {
             bar,
             focus: ModalFocus::new(cx),
             open: false,
+            presence: Presence::new(),
+            exit: None,
             debounce: None,
         }
     }
 
-    /// Whether the popup is showing.
-    pub(crate) fn is_open(&self) -> bool {
-        self.open
+    /// Whether the popup is showing or still playing its exit, so the shell keeps it in
+    /// the tree until it has faded away.
+    pub(crate) fn is_visible(&self) -> bool {
+        self.open || self.presence.visible()
     }
 
     /// Opens the popup, optionally handing it a query from the title bar. With
@@ -133,7 +225,10 @@ impl SearchView {
             }
         }
         self.open = true;
+        self.exit = None;
         self.debounce = None;
+        self.presence
+            .turn(1., Motion::Base.span(), cx.reduce_motion());
         self.bar
             .update(cx, |bar, _| bar.scroll().set_offset(Point::default()));
         let handle = self.input.read(cx).focus_handle(cx);
@@ -141,14 +236,33 @@ impl SearchView {
         cx.notify();
     }
 
-    /// Closes the popup and hands the focus back to whatever had it before.
+    /// Closes the popup and hands the focus back to whatever had it before. The exit
+    /// plays out before the shell drops the popup; reduced motion closes it at once.
     pub(crate) fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.open {
             return;
         }
         self.open = false;
         self.debounce = None;
+        self.exit = None;
         self.focus.release(window, cx);
+        self.presence
+            .turn(0., Motion::Quick.span(), cx.reduce_motion());
+        if self.presence.since.is_some() {
+            let span = self.presence.span;
+            self.exit = Some(cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(span).await;
+                this.update(cx, |this, cx| {
+                    if this.open {
+                        return;
+                    }
+                    this.presence.snap(0.);
+                    this.exit = None;
+                    cx.notify();
+                })
+                .ok();
+            }));
+        }
         cx.notify();
     }
 
@@ -316,15 +430,25 @@ impl SearchView {
 
 impl Render for SearchView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if !self.open {
+        // The presence clock runs while the popup arrives or leaves, and keeps the
+        // entity drawing frames until it lands. Nothing is drawn when it has rest at gone.
+        let raw = self.presence.tick(window, cx);
+        if !self.is_visible() {
             return div().into_any_element();
         }
         // The store's load follows the popup: a query that changed under the
         // bar fetches here, a loaded channel costs nothing, so this stays
         // cheap on every repaint.
-        self.store.update(cx, |store, cx| store.ensure(cx));
+        if self.open {
+            self.store.update(cx, |store, cx| store.ensure(cx));
+        }
 
         let theme = *cx.theme();
+        let open = self.open;
+        let shown = ease_out_cubic(raw);
+        let panel_scale = POPUP_SCALE + (1. - POPUP_SCALE) * shown;
+        let panel_rise = POPUP_RISE * (1. - shown);
+        let frosting = blurring(cx);
         let viewport = window.viewport_size();
         let panel_w = (viewport.width * POPUP_WIDTH_SHARE)
             .min(viewport.width - theme.metrics.inset * 2.)
@@ -355,83 +479,138 @@ impl Render for SearchView {
             .items_center()
             .justify_start()
             .pt(theme.metrics.inset * 4.)
-            .child(div().absolute().inset_0().bg(theme.overlay).on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _, window, cx| {
-                    this.close(window, cx);
-                }),
-            ))
             .child(
                 div()
-                    .id("search-panel")
-                    .role(Role::Dialog)
-                    .aria_label("Search")
+                    .absolute()
+                    .inset_0()
+                    .bg(theme.overlay)
+                    .when(shown < 1., |scrim| scrim.opacity(shown))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, window, cx| {
+                            this.close(window, cx);
+                        }),
+                    ),
+            )
+            .child(
+                div()
                     .relative()
-                    .occlude()
                     .flex()
                     .flex_col()
                     .w(panel_w)
                     .h(panel_h)
                     .max_w_full()
-                    .rounded(theme.radius)
-                    .border_1()
-                    .border_color(theme.border)
-                    .bg(theme.popover)
-                    .text_color(theme.foreground)
-                    .shadow_lg()
-                    .overflow_hidden()
-                    .key_context(FORM_CONTEXT)
-                    .on_action(cx.listener(|this, _: &Dismiss, window, cx| this.close(window, cx)))
-                    .on_action(cx.listener(|this, event: &Submit, _, cx| this.submit(event, cx)))
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .px(theme.metrics.inset)
-                            .pt(theme.metrics.inset)
-                            .pb(theme.metrics.pad)
-                            .child(div().flex().flex_1().min_w_0().child(self.input.clone()))
-                            .child(
-                                IconButton::new("search-popup-close", icons::path("icons/x.svg"))
-                                    .small()
-                                    .name("Close search")
-                                    .tooltip("Close")
-                                    .on_click(
-                                        cx.listener(|this, _, window, cx| this.close(window, cx)),
-                                    ),
-                            ),
-                    )
-                    .when(!query.is_empty(), |panel| {
-                        panel.child(
-                            div()
-                                .flex()
-                                .flex_none()
-                                .px(theme.metrics.inset)
-                                .pb(theme.metrics.pad)
-                                .child(self.scope_bar(cx)),
-                        )
+                    // The panel scales and fades as a filtered layer, which drops a
+                    // backdrop inside it, so its frost is a sibling underneath that
+                    // fades on the same level (the context menu's pattern).
+                    .when(frosting, |frame| {
+                        frame.pane_frost_under(theme.radius, shown)
                     })
                     .child(
-                        div().flex_1().min_h_0().overflow_hidden().child(
-                            Scroller::new("search-scroll", &self.bar)
-                                .h_full()
-                                .hold()
-                                .fade_scrolled(theme.metrics.inset)
-                                .fade_remaining(theme.metrics.inset)
-                                .child(
+                        div()
+                            .id("search-panel")
+                            .role(Role::Dialog)
+                            .aria_label("Search")
+                            .relative()
+                            .occlude()
+                            .flex()
+                            .flex_col()
+                            .w_full()
+                            .h_full()
+                            .rounded(theme.radius)
+                            .border_1()
+                            .border_color(theme.border)
+                            .bg(pane_fill(cx))
+                            .text_color(theme.foreground)
+                            .shadow_lg()
+                            .overflow_hidden()
+                            .when(shown < 1., |panel| {
+                                panel
+                                    .layer_scale(panel_scale)
+                                    .layer_translate(point(px(0.), panel_rise))
+                                    .opacity(shown)
+                            })
+                            .key_context(FORM_CONTEXT)
+                            .on_action(
+                                cx.listener(|this, _: &Dismiss, window, cx| this.close(window, cx)),
+                            )
+                            .on_action(
+                                cx.listener(|this, event: &Submit, _, cx| this.submit(event, cx)),
+                            )
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .px(theme.metrics.inset)
+                                    .pt(theme.metrics.inset)
+                                    .pb(theme.metrics.pad)
+                                    .child(
+                                        div().flex().flex_1().min_w_0().child(self.input.clone()),
+                                    )
+                                    .child(
+                                        IconButton::new(
+                                            "search-popup-close",
+                                            icons::path("icons/x.svg"),
+                                        )
+                                        .small()
+                                        .name("Close search")
+                                        .tooltip("Close")
+                                        .on_click(
+                                            cx.listener(|this, _, window, cx| {
+                                                this.close(window, cx)
+                                            }),
+                                        ),
+                                    ),
+                            )
+                            .when(!query.is_empty(), |panel| {
+                                panel.child(
                                     div()
                                         .flex()
-                                        .flex_col()
-                                        .w_full()
-                                        .gap(theme.metrics.pad * 2.)
+                                        .flex_none()
                                         .px(theme.metrics.inset)
-                                        .pt(theme.metrics.pad)
-                                        .pb(theme.metrics.inset)
-                                        .child(body),
+                                        .pb(theme.metrics.pad)
+                                        .child(self.scope_bar(cx)),
+                                )
+                            })
+                            .child(
+                                div().flex_1().min_h_0().overflow_hidden().child(
+                                    Scroller::new("search-scroll", &self.bar)
+                                        .h_full()
+                                        .hold()
+                                        .fade_scrolled(theme.metrics.inset)
+                                        .fade_remaining(theme.metrics.inset)
+                                        .child(
+                                            div()
+                                                .flex()
+                                                .flex_col()
+                                                .w_full()
+                                                .gap(theme.metrics.pad * 2.)
+                                                .px(theme.metrics.inset)
+                                                .pt(theme.metrics.pad)
+                                                .pb(theme.metrics.inset)
+                                                .child(body),
+                                        ),
                                 ),
-                        ),
+                            )
+                            // Once the popup is closing its content is only a picture:
+                            // a shield over it swallows pointer input while it fades.
+                            .when(!open, |panel| {
+                                panel.child(
+                                    div()
+                                        .id("search-popup-shield")
+                                        .absolute()
+                                        .inset_0()
+                                        .occlude()
+                                        .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                                            cx.stop_propagation()
+                                        })
+                                        .on_mouse_down(MouseButton::Right, |_, _, cx| {
+                                            cx.stop_propagation()
+                                        }),
+                                )
+                            }),
                     ),
             )
             .into_any_element()

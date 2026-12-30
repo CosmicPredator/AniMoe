@@ -2,6 +2,10 @@
 //! motion controls, all published to the theme and the chrome as they change.
 
 use gpui::{Context, Hsla, IntoElement, Render, Window, div};
+use state::{
+    AppearancePace, AppearancePrefs, AppearanceRounding, AppearanceRows, AppearanceStillness,
+    AppearanceStore, AppearanceTheme, AppearanceTint,
+};
 use ui::motion::{Pace, Stillness, apply};
 use ui::{Look, MAX_FONT, MIN_FONT, Rounding, RowSize, Theme, ThemeKind, ThemeOverrides};
 
@@ -28,6 +32,24 @@ impl Tint {
             Self::AniList => "AniList blue",
             Self::Warm => "Warm",
             Self::Cool => "Cool",
+        }
+    }
+
+    fn from_saved(tint: AppearanceTint) -> Self {
+        match tint {
+            AppearanceTint::None => Self::None,
+            AppearanceTint::AniList => Self::AniList,
+            AppearanceTint::Warm => Self::Warm,
+            AppearanceTint::Cool => Self::Cool,
+        }
+    }
+
+    fn saved(self) -> AppearanceTint {
+        match self {
+            Self::None => AppearanceTint::None,
+            Self::AniList => AppearanceTint::AniList,
+            Self::Warm => AppearanceTint::Warm,
+            Self::Cool => AppearanceTint::Cool,
         }
     }
 
@@ -65,17 +87,49 @@ pub struct Appearance {
 impl Appearance {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let _ = window;
+        let saved = AppearanceStore::global(cx).read(cx).prefs().clone();
+        let tint = Tint::from_saved(saved.tint);
         let look = Look {
-            tint: Tint::default().color(),
+            kind: match saved.theme {
+                AppearanceTheme::System => ThemeKind::System,
+                AppearanceTheme::Dark => ThemeKind::Dark,
+                AppearanceTheme::Light => ThemeKind::Light,
+            },
+            rounding: match saved.rounding {
+                AppearanceRounding::Square => Rounding::Square,
+                AppearanceRounding::Subtle => Rounding::Subtle,
+                AppearanceRounding::Rounded => Rounding::Rounded,
+                AppearanceRounding::Round => Rounding::Round,
+            },
+            font: saved.font.clamp(MIN_FONT, MAX_FONT),
+            rows: match saved.rows {
+                AppearanceRows::Compact => RowSize::Compact,
+                AppearanceRows::Regular => RowSize::Regular,
+                AppearanceRows::Spacious => RowSize::Spacious,
+            },
+            tint: tint.color(),
             ..Look::default()
         };
+        let stillness = match saved.stillness {
+            AppearanceStillness::System => Stillness::System,
+            AppearanceStillness::Always => Stillness::Always,
+            AppearanceStillness::Never => Stillness::Never,
+        };
+        let pace = match saved.pace {
+            AppearancePace::Slow => Pace::Slow,
+            AppearancePace::Base => Pace::Base,
+            AppearancePace::Quick => Pace::Quick,
+        };
+        let overrides = ThemeOverrides::default();
         Chrome::set_rounding(look.rounding, cx);
+        Theme::set(look, &overrides, cx);
+        apply(stillness, pace, cx);
         Self {
             look,
-            overrides: ThemeOverrides::default(),
-            tint: Tint::default(),
-            stillness: Stillness::System,
-            pace: Pace::default(),
+            overrides,
+            tint,
+            stillness,
+            pace,
         }
     }
 
@@ -105,6 +159,7 @@ impl Appearance {
         }
         self.look.kind = kind;
         self.retheme(cx);
+        self.persist(cx);
     }
 
     /// Dark and light, by the theme kind on show, with `ThemeKind::System` resolved first so the
@@ -119,6 +174,7 @@ impl Appearance {
             _ => ThemeKind::Light,
         };
         self.retheme(cx);
+        self.persist(cx);
     }
 
     pub fn set_rounding(&mut self, rounding: Rounding, cx: &mut Context<Self>) {
@@ -128,6 +184,7 @@ impl Appearance {
         self.look.rounding = rounding;
         Chrome::set_rounding(rounding, cx);
         self.resize(cx);
+        self.persist(cx);
     }
 
     pub fn set_rows(&mut self, rows: RowSize, cx: &mut Context<Self>) {
@@ -136,6 +193,7 @@ impl Appearance {
         }
         self.look.rows = rows;
         self.resize(cx);
+        self.persist(cx);
     }
 
     pub fn set_font(&mut self, font: f32, cx: &mut Context<Self>) {
@@ -145,6 +203,7 @@ impl Appearance {
         }
         self.look.font = font;
         self.resize(cx);
+        self.persist(cx);
     }
 
     pub fn set_tint(&mut self, tint: Tint, cx: &mut Context<Self>) {
@@ -154,6 +213,7 @@ impl Appearance {
         self.tint = tint;
         self.look.tint = tint.color();
         self.retheme(cx);
+        self.persist(cx);
     }
 
     pub fn set_pace(&mut self, pace: Pace, cx: &mut Context<Self>) {
@@ -162,6 +222,7 @@ impl Appearance {
         }
         self.pace = pace;
         self.motion(cx);
+        self.persist(cx);
     }
 
     pub fn set_stillness(&mut self, stillness: Stillness, cx: &mut Context<Self>) {
@@ -170,6 +231,7 @@ impl Appearance {
         }
         self.stillness = stillness;
         self.motion(cx);
+        self.persist(cx);
     }
 
     /// The OS preference moved while the look follows it: crossfade the palette over, as the
@@ -179,6 +241,41 @@ impl Appearance {
             return;
         }
         self.retheme(cx);
+    }
+
+    /// Saves the current look, tint and motion settings for the next launch.
+    fn persist(&self, cx: &mut Context<Self>) {
+        let prefs = AppearancePrefs {
+            theme: match self.look.kind {
+                ThemeKind::System => AppearanceTheme::System,
+                ThemeKind::Dark => AppearanceTheme::Dark,
+                ThemeKind::Light => AppearanceTheme::Light,
+            },
+            rounding: match self.look.rounding {
+                Rounding::Square => AppearanceRounding::Square,
+                Rounding::Subtle => AppearanceRounding::Subtle,
+                Rounding::Rounded => AppearanceRounding::Rounded,
+                Rounding::Round => AppearanceRounding::Round,
+            },
+            rows: match self.look.rows {
+                RowSize::Compact => AppearanceRows::Compact,
+                RowSize::Regular => AppearanceRows::Regular,
+                RowSize::Spacious => AppearanceRows::Spacious,
+            },
+            font: self.look.font,
+            tint: self.tint.saved(),
+            stillness: match self.stillness {
+                Stillness::System => AppearanceStillness::System,
+                Stillness::Always => AppearanceStillness::Always,
+                Stillness::Never => AppearanceStillness::Never,
+            },
+            pace: match self.pace {
+                Pace::Slow => AppearancePace::Slow,
+                Pace::Base => AppearancePace::Base,
+                Pace::Quick => AppearancePace::Quick,
+            },
+        };
+        AppearanceStore::global(cx).update(cx, |store, cx| store.set(prefs, cx));
     }
 
     /// Crossfades the palette, for a change the listener should see as one move.

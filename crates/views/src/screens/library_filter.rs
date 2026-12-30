@@ -361,7 +361,11 @@ fn edit(
 }
 
 /// A dialog section: its title in body type over the groups it holds.
-fn section(title: impl Into<SharedString>, groups: Vec<AnyElement>, cx: &App) -> AnyElement {
+pub(crate) fn section(
+    title: impl Into<SharedString>,
+    groups: Vec<AnyElement>,
+    cx: &App,
+) -> AnyElement {
     let title = title.into();
     let theme = *cx.theme();
     let body = theme.text(Text::Body);
@@ -382,7 +386,11 @@ fn section(title: impl Into<SharedString>, groups: Vec<AnyElement>, cx: &App) ->
 }
 
 /// A group within a section: its name in small faint type over its control.
-fn group(label: impl Into<SharedString>, control: impl IntoElement, cx: &App) -> AnyElement {
+pub(crate) fn group(
+    label: impl Into<SharedString>,
+    control: impl IntoElement,
+    cx: &App,
+) -> AnyElement {
     let theme = *cx.theme();
     div()
         .flex()
@@ -395,7 +403,7 @@ fn group(label: impl Into<SharedString>, control: impl IntoElement, cx: &App) ->
 
 /// Two groups (or two pairs of them) side by side, in the dialog's
 /// two-column rhythm.
-fn columns(groups: Vec<AnyElement>, cx: &App) -> AnyElement {
+pub(crate) fn columns(groups: Vec<AnyElement>, cx: &App) -> AnyElement {
     let theme = *cx.theme();
     div()
         .grid()
@@ -522,7 +530,7 @@ fn score(draft: &LibraryFilter, cx: &mut Context<LibraryView>) -> AnyElement {
 /// the end number right of it. An open end shows its own limit in muted type,
 /// so the full range reads honestly.
 #[allow(clippy::too_many_arguments)]
-fn range_row(
+pub(crate) fn range_row(
     id: &'static str,
     label: impl Into<SharedString>,
     lo: Option<i32>,
@@ -552,7 +560,7 @@ fn range_row(
 /// One end's number beside a slider: the bound's value, or the open end's own
 /// limit in muted type. `left` hugs the slider from the left, `!left` from the
 /// right.
-fn end_number(said: Option<i32>, open: i32, left: bool, cx: &App) -> AnyElement {
+pub(crate) fn end_number(said: Option<i32>, open: i32, left: bool, cx: &App) -> AnyElement {
     let theme = *cx.theme();
     let (text, colour) = match said {
         Some(value) => (SharedString::from(value.to_string()), theme.foreground),

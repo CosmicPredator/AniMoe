@@ -16,8 +16,8 @@ use crate::motion::{Glow, PRESS_SCALE, Pressing as _, Springs, Sprung, glow_fill
 use crate::theme::ActiveTheme as _;
 use crate::tooltip::{ClippedText, Perch, Tipped as _};
 
-/// Which way a belted icon rides out of the button on a click. Sonora's came from
-/// `panel::Side`; the panel is not ported, so the button owns the two sides itself.
+/// Which way a belted icon rides out of the button on a click. The button owns
+/// the two sides itself.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Side {
     Start,

@@ -267,8 +267,8 @@ impl RenderCtx {
                 Block::Spoiler { blocks } => {
                     self.render_block_spoiler(blocks, align, quote, &block_path)
                 }
-                Block::Embed(embed) => self.render_embed(embed, align),
-                Block::Image(image) => self.render_image(image, align),
+                Block::Embed(embed) => self.render_embed(embed, media_align(align)),
+                Block::Image(image) => self.render_image(image, media_align(align)),
             };
             rendered.push(element);
         }
@@ -303,6 +303,23 @@ impl RenderCtx {
             &mut self.inline_spoiler,
         );
         flush_buffer(&mut buffer, &mut pieces);
+        // Media standing on its own — an image, embed or AniList media card
+        // with no prose beside it — centres by default, unless the block
+        // explicitly asks for the right edge.
+        let media_only = pieces.iter().any(|piece| {
+            matches!(
+                piece,
+                Piece::Image(_) | Piece::Embed(_) | Piece::MediaLink(_)
+            )
+        }) && pieces.iter().all(|piece| match piece {
+            Piece::Text(buffer) => buffer.text.trim().is_empty(),
+            _ => true,
+        });
+        let align = match (media_only, align) {
+            (true, Align::Right) => Align::Right,
+            (true, _) => Align::Center,
+            (false, align) => align,
+        };
         let mut children: Vec<AnyElement> = Vec::new();
         for piece in pieces {
             match piece {
@@ -936,6 +953,15 @@ fn text_align_of(align: Align) -> TextAlign {
         Align::Center => TextAlign::Center,
         Align::Right => TextAlign::Right,
         Align::Left | Align::Justify => TextAlign::Left,
+    }
+}
+
+/// Standalone media centres by default; only an explicit right alignment
+/// keeps it against the edge.
+fn media_align(align: Align) -> Align {
+    match align {
+        Align::Right => Align::Right,
+        _ => Align::Center,
     }
 }
 

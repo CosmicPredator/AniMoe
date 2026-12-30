@@ -3,8 +3,8 @@
 //! of Your activity (the feed's Following and Global slices over a bounded
 //! pane that loads the next page as its scroller nears the bottom) beside
 //! Quick update (the smaller-card grid with one-tap steppers),
-//! the entries that air next on a horizontal timeline rail, and the recently
-//! touched shelf and AniList's trending below — one centred, scrolling column
+//! the entries that air next on a horizontal timeline rail, AniList's trending
+//! shelf, and the recently touched shelf last — one centred, scrolling column
 //! of sections.
 //!
 //! The screen holds no collection data of its own: it reads both kinds'
@@ -564,8 +564,8 @@ impl Render for HomeView {
                                 .gap(theme.metrics.inset)
                                 .child(self.band(&collection, content_w, window, cx))
                                 .child(self.airing_section(&collection, cx))
-                                .child(self.recent_section(&collection, cx))
-                                .child(self.trending(cx)),
+                                .child(self.trending(cx))
+                                .child(self.recent_section(&collection, cx)),
                         ),
                     ),
             )
@@ -1416,6 +1416,7 @@ fn pane_wheel(
         let down = match &event.delta {
             ScrollDelta::Pixels(delta) => delta.y < Pixels::ZERO,
             ScrollDelta::Lines(delta) => delta.y < 0.,
+            ScrollDelta::Pages(delta) => delta.y < 0.,
         };
         let near = near_bottom(offset, hidden, viewport, cx);
         // While more rows are on their way (or can be asked for), the pane
@@ -1695,6 +1696,7 @@ fn trending_card(media: &Media, index: usize, poster: Pixels) -> MediaCard {
         .cover(cover_of(media))
         .eyebrow(eyebrow_of(media))
         .when(!detail.is_empty(), |card| card.detail(detail))
+        .rank(index + 1)
         .on_open(move |_, _, cx| navigate(destination.clone(), cx))
 }
 

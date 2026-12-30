@@ -1,5 +1,6 @@
 # Build output
 /target
+/dist
 /result
 
 # Local AniList OAuth credentials — never commit

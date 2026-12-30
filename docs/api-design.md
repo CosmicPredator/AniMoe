@@ -9,10 +9,10 @@ authentication, and token storage for the `anilist` crate. Parent document:
 ## 1. Transport
 
 - `reqwest 0.13` with rustls (`rustls-no-provider`), gzip/brotli/deflate. The **ring crypto
-  provider is installed at startup before any client is built** — Sonora precedent:
+  provider is installed at startup before any client is built** — reference precedent:
   `crates/sonora/src/main.rs:113-118` ("a client built before this line panics").
 - Runs on the shared tokio runtime (`state::Io` global: 4 network workers / 8 blocking threads —
-  verified Sonora sizing, `state/src/lib.rs:156-246`).
+  reference sizing, `state/src/lib.rs:156-246`).
 - Single endpoint: **`https://graphql.anilist.co`**, always POST,
   `Content-Type: application/json`. Body: `{ query, variables }`. No persisted operations
   (AniList doesn't support them).
@@ -32,7 +32,7 @@ build (query const + Variables)
   → convert wire → model (docs/data-model.md §7)
 ```
 
-- **Retries:** single retry for dropped transport connections (Sonora's verified `dropped()`
+- **Retries:** single retry for dropped transport connections (reference `dropped()`
   rule, `http.rs:206-221`); 5xx with exponential backoff 0.5 s → 1 s → 2 s + jitter, 2 attempts.
   **Never auto-retry mutations unless idempotent-classified; never retry 4xx.**
 - **Query-size discipline:** fragments shared across operations; `per_page` capped at 50
@@ -86,6 +86,31 @@ rejected (couples unrelated screens, forces mocks to implement everything).
 Verified in Phase 1: the transport is the `anilist::transport::Transport` trait (`Arc<dyn
 Transport>` in `Config`), not a raw `reqwest::Client` — integration tests inject
 `MockTransport` and record fixture responses without a socket (`crates/anilist/src/client.rs:98-101`).
+
+### Explore advanced filters and people birthday (verified)
+
+- `MediaOps::advanced_search(MediaAdvancedQuery, Page)` runs `query MediaAdvanced` over
+  `Page.media(...)` with the full verified argument set (introspected live):
+  `search`, `type`, `sort`, `format_in`, `status_in`, `season`, `seasonYear`,
+  `startDate_greater/lesser`, `endDate_greater/lesser`, `genre_in/not_in`, `tag_in/not_in`,
+  `minimumTagRank`, `tagCategory_in`, `countryOfOrigin_in`, `source_in`,
+  `episodes/duration/chapters/volumes_greater/lesser`, `averageScore/weightedScore/popularity_greater/lesser`,
+  `isAdult`, `isLicensed`, `onList`. `MediaSearchFilters` holds the criteria, and its
+  serialization omits `None`/empty variables and an empty `search`; `sort` always carries an
+  effective ordering (`SEARCH_MATCH` with text, otherwise `POPULARITY_DESC`). `MediaOps::search`
+  remains the global Search operation.
+- `MediaOps::tag_collection()` runs `query MediaTagCollection` and caches the catalogue in
+  `ExploreSearch` when the advanced filter dialog opens, with a curated fallback tag list when
+  the request fails.
+- `PeopleOps::search_characters_birthday` / `search_staff_birthday` add `isBirthday: Boolean`
+  to `CharacterSearch`/`StaffSearch` with an optional `$search: String`; an empty query omits
+  `search` so `isBirthday: true` returns today's birthdays, and the existing
+  `search_characters`/`search_staff` keep their plain search variables.
+- `ExploreSearch` fetches Anime/Manga when the query is non-empty or `MediaSearchFilters` is
+  active (empty query allowed), and Characters/Staff when the query is non-empty or the
+  birthday toggle is on; Users still fetch only for a query. Clear filters returns to shelves
+  when the query is also empty, and clearing the birthday toggle with an empty query returns to
+  the people prompt.
 
 **GraphQL-level coalescing:** an in-memory map `HashMap<u64 /*hash(query+vars)*/,
 Shared<BoxFuture<Result<Value>>>` in the client, TTL ~5 s — a dashboard and a screen asking
@@ -168,7 +193,7 @@ ephemeral-port probing in the default flow. Two overrides exist:
    button and transient status lines. AniList's Auth Pin
    (`https://anilist.co/api/v2/oauth/pin`) works with both grants, so the paste path remains
    a complete escape hatch at the session layer.
-6. **Deferred option:** Sonora's `webview` throwaway-browser pattern
+6. **Deferred option:** the reference `webview` throwaway-browser pattern
    (`crates/webview/src/lib.rs`) could load the authorize page in-app. *Not in v1* — the
    binding AGENTS.md crate list has no `webview` crate; adding it is an AGENTS.md amendment
    (open question, architecture.md §15.2).
@@ -185,7 +210,7 @@ architecture.md §14 R3).
 
 **Token lifecycle:** store `expires_at`; `Session` watcher checks daily; T-minus-14-days shows a
 non-blocking "session expires soon" toast with a sign-in action; on `ApiError::Auth` (401 /
-invalid token) → immediate clean sign-out + toast. Sign-out clears screens (Sonora
+invalid token) → immediate clean sign-out + toast. Sign-out clears screens (reference
 `root.rs:263-282` pattern) and clears viewer-owned cache rows.
 
 **Multi-account:** tokens per user id in the keyring; `Session` holds
@@ -203,16 +228,16 @@ viewer-owned entities. *(Scope decision open — architecture.md §15.3.)*
   perms (Unix) / user-only ACL (Windows) — documented honestly as not secret against local
   malware. Storage choice recorded in `app_state.kv` so the app knows where it put things.
 - **Never** plaintext in `settings.toml` (user-editable; sometimes cloud-synced).
-- **Redaction, two-sided** (Sonora-verified pattern):
+- **Redaction, two-sided** (reference pattern):
   - Type level: `SecretToken` newtype at the `anilist` boundary — `Debug`/`Display` render
     `"[redacted]"`, the raw value is only reachable through `expose()` at header-build time, and
     it zeroizes on drop; no derived struct can print a token.
   - Sink level: a `tracing` filter layer scrubbing message fields against token/homedir patterns
-    (port of `crates/sonora/src/logging.rs:104-136`).
+    (following the reference in `crates/sonora/src/logging.rs:104-136`).
 
 ## 7. HTTP client shim (GPUI integration)
 
-Reuse Sonora's verified pattern in shape: implement GPUI's `HttpClient` over reqwest
+Follow the reference HTTP client's pattern: implement GPUI's `HttpClient` over reqwest
 (`crates/sonora/src/http.rs:80-144`), wired via
 `.with_http_client(Arc::new(http::Client::new(io.handle())))`. Inside it:
 
@@ -220,7 +245,7 @@ Reuse Sonora's verified pattern in shape: implement GPUI's `HttpClient` over req
   `CACHE_BYTES = 128 MiB`, 30-day age, hourly sweep).
 - **Request coalescing** with `Flight = Shared<BoxFuture>` keyed on URL + headers
   (`http.rs:36-37,99-129`) with a drop-guard removing finished flights.
-- **The decisive verified property:** Sonora's `shareable()` excludes requests carrying an
+- **The decisive verified property:** the reference `shareable()` excludes requests carrying an
   `Authorization` header or a body (`http.rs:455-461`, tests `:527-529`). GraphQL POSTs are
   therefore never disk-cached or coalesced by the shim; only AniList CDN image GETs are. One
   shim safely serves both traffic classes.
@@ -270,7 +295,7 @@ retry policy, so `state` never inspects raw HTTP. Mapping tested against recorde
   acceptance are *verify-live* (§12).
 - **Exchange endpoint availability:** no automatic retry (a retried exchange burns the
   single-use code); a failed exchange lands on the sign-in Failed arm with a manual retry.
-- `async_trait` boxing is acceptable at this call frequency (Sonora also uses `async-trait`).
+- `async_trait` boxing is acceptable at this call frequency (the reference also uses `async-trait`).
 
 ## 11. Phase 1 verified corrections (integration pass, Dec 2026)
 

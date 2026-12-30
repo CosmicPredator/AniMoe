@@ -145,9 +145,9 @@ Related: `docs/testing.md` (gate evidence), `docs/release.md` (verdict), `docs/a
   (`crates/ui/src/button.rs`, `icon_button.rs`) contain no `track_focus`/focusable wiring, and
   Tab traversal exists only inside Form/Menu contexts. No screen-level a11y suite exists.
 - **Impact:** keyboard-only operation is unreliable outside forms and menus; matches the
-  Sonora posture, so this may be an accepted platform constraint rather than a bug.
+  reference posture, so this may be an accepted platform constraint rather than a bug.
 - **Workaround:** menu/form traversal covers the auth path.
-- **Owner/next group:** needs an explicit decision record (match Sonora and accept, or commit
+- **Owner/next group:** needs an explicit decision record (match the reference and accept, or commit
   to a screen-level focus/a11y pass).
 
 ### KI-13 — Linux-only environment; no git, no CI; foreign-platform paths unbuilt · **Major** · infrastructure · **open**
@@ -235,11 +235,11 @@ Related: `docs/testing.md` (gate evidence), `docs/release.md` (verdict), `docs/a
 - **Workaround:** manual dismissal; observed bursts in practice are small.
 - **Owner/next group:** polish group (cap + collapse policy).
 
-### A-PMU F3 · **Info · accepted** · ui · **accepted** — blur duality (`theme.blur` vs `SONORA_BLUR`)
+### A-PMU F3 · **Info · accepted** · ui · **accepted** — blur duality (`theme.blur` vs `ANIMOE_BLUR`)
 
 - **Evidence:** two knobs coexist by design: theme/setting blur (`crates/ui/src/theme.rs:144-147`,
   `blur`/`blur_window`) and the environment kill-switch (`crates/ui/src/veil.rs:45-49`,
-  `SONORA_BLUR=0`); the duality is documented in the code comments (`veil.rs:45`,
+  `ANIMOE_BLUR=0`); the duality is documented in the code comments (`veil.rs:45`,
   `motion.rs:230-233`, `linger.rs:249`).
 - **Impact:** none beyond reader confusion; both paths are intentional.
 - **Owner/next group:** accepted; a one-paragraph design note would help future readers.
@@ -323,10 +323,10 @@ next touch (KI-02's own standard).
 Findings from the V1/V2 Library-screen verification passes: what was fixed (see the
 remediation record in `docs/architecture.md` §16), and what is consciously kept.
 
-- **V1 LOW-1 — Sonora-verbatim sample names in `layout.rs` test fixtures · accepted
-  (explicit exemption).** The layout test fixtures keep Sonora's Artist/Genre sample names
-  under the plan's verbatim-mandate rule for ported component fixtures. They are test data,
-  not shipped copy; an AniList-domain rename is not required.
+- **V1 LOW-1 — Reference-style sample names in `layout.rs` test fixtures · accepted
+  (explicit exemption).** The layout test fixtures keep the reference study's Artist/Genre
+  sample names as test data. They are not shipped copy; an AniList-domain rename is not
+  required.
 - **V2 F5 — table cells bypass Fluent · accepted.** The table's progress and score cells use
   locale-neutral `"{} / {}"` and `"—"` instead of Fluent phrases. Bounded to the compact table
   cells; accepted as an inconsistency on record.

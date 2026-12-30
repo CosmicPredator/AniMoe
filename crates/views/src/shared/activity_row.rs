@@ -324,7 +324,10 @@ pub(crate) fn activity_row_content(
         .icon(icons::path("icons/link.svg"))
         .tooltip("Share")
         .on_click(move |_, _, cx| {
-            cx.write_to_clipboard(gpui::ClipboardItem::new_string(permalink.clone()));
+            cx.write_clipboard(
+                gpui::ClipboardKind::Standard,
+                gpui::ClipboardItem::new_string(permalink.clone()),
+            );
             share_toasts.update(cx, |stack, cx| {
                 stack.push(ToastRequest::new("Link copied."), cx);
             });

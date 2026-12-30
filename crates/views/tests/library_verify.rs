@@ -12,9 +12,12 @@
 //! away from an open editor. PNGs land under `/tmp/opencode/` as
 //! `library-verify-*.png` (never in the repository).
 
+mod support;
+
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
+use support::HeadlessAppContext;
 
 use gpui::{App, AppContext as _, WindowHandle};
 use image::RgbaImage;
@@ -690,7 +693,7 @@ fn saves_state(app: &mut App, media: MediaId) -> Option<Score> {
         .and_then(|e| e.score)
 }
 
-fn first_entry(cx: &mut gpui::HeadlessAppContext) -> (MediaId, u32) {
+fn first_entry(cx: &mut HeadlessAppContext) -> (MediaId, u32) {
     cx.update(|app| {
         let library = Library::global(app).read(app);
         let entry = library.entry_at(None, 0).expect("an entry");
@@ -698,14 +701,14 @@ fn first_entry(cx: &mut gpui::HeadlessAppContext) -> (MediaId, u32) {
     })
 }
 
-fn begin(cx: &mut gpui::HeadlessAppContext, media: MediaId) {
+fn begin(cx: &mut HeadlessAppContext, media: MediaId) {
     cx.update(|app| {
         views::LibraryView::global(app).update(app, |view, cx| view.begin_edit(media, cx))
     });
     cx.run_until_parked();
 }
 
-fn set_progress(cx: &mut gpui::HeadlessAppContext, handle: WindowHandle<views::Root>, text: &str) {
+fn set_progress(cx: &mut HeadlessAppContext, handle: WindowHandle<views::Root>, text: &str) {
     cx.update_window(handle.into(), |_, _window, app| {
         views::LibraryView::global(app).update(app, |view, cx| {
             if let Some(progress) = view.editing_progress() {
@@ -717,10 +720,7 @@ fn set_progress(cx: &mut gpui::HeadlessAppContext, handle: WindowHandle<views::R
     cx.run_until_parked();
 }
 
-fn progress_text(
-    cx: &mut gpui::HeadlessAppContext,
-    handle: WindowHandle<views::Root>,
-) -> Option<String> {
+fn progress_text(cx: &mut HeadlessAppContext, handle: WindowHandle<views::Root>) -> Option<String> {
     cx.update_window(handle.into(), |_, _window, app| {
         views::LibraryView::global(app)
             .read(app)
@@ -731,7 +731,7 @@ fn progress_text(
     .flatten()
 }
 
-fn commit(cx: &mut gpui::HeadlessAppContext, handle: WindowHandle<views::Root>) {
+fn commit(cx: &mut HeadlessAppContext, handle: WindowHandle<views::Root>) {
     cx.update_window(handle.into(), |_, window, app| {
         views::LibraryView::global(app).update(app, |view, cx| view.commit(window, cx));
     })
@@ -741,7 +741,7 @@ fn commit(cx: &mut gpui::HeadlessAppContext, handle: WindowHandle<views::Root>) 
 
 /// A left click at a window point (the point space the group harness proves
 /// 1:1 against its captures at scale 1.0).
-fn click(cx: &mut gpui::HeadlessAppContext, handle: WindowHandle<views::Root>, x: f32, y: f32) {
+fn click(cx: &mut HeadlessAppContext, handle: WindowHandle<views::Root>, x: f32, y: f32) {
     let position = gpui::point(gpui::px(x), gpui::px(y));
     cx.update_window(handle.into(), |_, window, cx| {
         window.dispatch_event(
@@ -768,11 +768,7 @@ fn click(cx: &mut gpui::HeadlessAppContext, handle: WindowHandle<views::Root>, x
 /// Types the named keystrokes, in order, through the window's real keystroke
 /// path: bindings resolve through the focused context stack, and characters
 /// reach the focused input (`with_simulated_ime`).
-fn keys(
-    cx: &mut gpui::HeadlessAppContext,
-    handle: WindowHandle<views::Root>,
-    strokes: &[&'static str],
-) {
+fn keys(cx: &mut HeadlessAppContext, handle: WindowHandle<views::Root>, strokes: &[&'static str]) {
     for stroke in strokes {
         let keystroke = gpui::Keystroke::parse(stroke).unwrap_or_else(|e| panic!("{e}"));
         cx.update_window(handle.into(), |_, window, cx| {
@@ -783,7 +779,7 @@ fn keys(
     cx.run_until_parked();
 }
 
-fn wait_signed_in(cx: &mut gpui::HeadlessAppContext) {
+fn wait_signed_in(cx: &mut HeadlessAppContext) {
     use state::SessionState;
     until(cx, "the session to sign in", |app| {
         matches!(
@@ -794,7 +790,7 @@ fn wait_signed_in(cx: &mut gpui::HeadlessAppContext) {
     cx.run_until_parked();
 }
 
-fn wait_library_ready(cx: &mut gpui::HeadlessAppContext) {
+fn wait_library_ready(cx: &mut HeadlessAppContext) {
     wait_signed_in(cx);
     until(cx, "the library to load", |app| {
         matches!(
@@ -806,7 +802,7 @@ fn wait_library_ready(cx: &mut gpui::HeadlessAppContext) {
 }
 
 fn open(
-    cx: &mut gpui::HeadlessAppContext,
+    cx: &mut HeadlessAppContext,
     setup: state::testkit::Setup,
     start: Destination,
 ) -> (WindowHandle<views::Root>, state::testkit::Fixture) {
@@ -841,7 +837,7 @@ fn open(
     (handle, fixture.expect("the fixture"))
 }
 
-fn settle(cx: &mut gpui::HeadlessAppContext, handle: WindowHandle<views::Root>) {
+fn settle(cx: &mut HeadlessAppContext, handle: WindowHandle<views::Root>) {
     cx.run_until_parked();
     cx.update(|app| {
         app.update_window(handle.into(), |_, window, _| window.refresh())
@@ -851,7 +847,7 @@ fn settle(cx: &mut gpui::HeadlessAppContext, handle: WindowHandle<views::Root>) 
 }
 
 fn dispatch(
-    cx: &mut gpui::HeadlessAppContext,
+    cx: &mut HeadlessAppContext,
     handle: WindowHandle<views::Root>,
     action: Box<dyn gpui::Action>,
 ) {
@@ -862,7 +858,7 @@ fn dispatch(
     cx.run_until_parked();
 }
 
-fn until(cx: &mut gpui::HeadlessAppContext, what: &str, mut pred: impl FnMut(&mut App) -> bool) {
+fn until(cx: &mut HeadlessAppContext, what: &str, mut pred: impl FnMut(&mut App) -> bool) {
     let budget = std::time::Instant::now() + std::time::Duration::from_secs(5);
     loop {
         cx.run_until_parked();
@@ -877,14 +873,14 @@ fn until(cx: &mut gpui::HeadlessAppContext, what: &str, mut pred: impl FnMut(&mu
     }
 }
 
-fn context() -> gpui::HeadlessAppContext {
+fn context() -> HeadlessAppContext {
     match gpui_platform::current_headless_renderer() {
         Ok(Some(_)) => {}
         Ok(None) => panic!("HEADLESS RENDERER UNAVAILABLE: Ok(None)"),
         Err(error) => panic!("HEADLESS RENDERER UNAVAILABLE: {error:#}"),
     }
     let text_system = gpui_platform::current_platform(true).text_system();
-    gpui::HeadlessAppContext::with_platform(text_system, Arc::new(icons::Assets), || {
+    HeadlessAppContext::with_platform(text_system, Arc::new(icons::Assets), || {
         gpui_platform::current_headless_renderer()
     })
 }

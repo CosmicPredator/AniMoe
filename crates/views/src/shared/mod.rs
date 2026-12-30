@@ -80,8 +80,8 @@ pub(crate) fn destination_title(destination: &Destination) -> gpui::SharedString
         Destination::Profile(name) if name == "me" => "Profile".into(),
         Destination::Profile(name) => name.clone(),
         Destination::Library(kind, _) => match kind {
-            router::MediaKind::Anime => "Anime Library".into(),
-            router::MediaKind::Manga => "Manga Library".into(),
+            router::MediaKind::Anime => "Anime".into(),
+            router::MediaKind::Manga => "Manga".into(),
         },
         Destination::Progress(kind) => match kind {
             router::MediaKind::Anime => "Anime Progress".into(),

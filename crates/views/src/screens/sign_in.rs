@@ -8,7 +8,7 @@ use gpui::accesskit::Role;
 use gpui::prelude::*;
 use gpui::{
     App, ClickEvent, Context, Entity, FocusHandle, FontWeight, Render, SharedString, Styled,
-    Window, div,
+    Window, div, img,
 };
 use input::SIGNIN_CONTEXT;
 use state::{Authorization, Session, SessionState};
@@ -64,8 +64,10 @@ impl SignInView {
         status: Option<(&'static str, bool)>,
         cx: &mut Context<Self>,
     ) -> gpui::Div {
+        let theme = *cx.theme();
         let mut panel = panel(cx)
             .items_center()
+            .child(img("icon/dev.animoe-512.png").size(theme.metrics.poster))
             .child(heading("AniMoe for Anilist", Text::Heading, cx))
             .child(
                 Button::new("signin-browser")

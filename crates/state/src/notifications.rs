@@ -162,10 +162,38 @@ pub fn notification_summary(notification: &Notification) -> String {
     }
 }
 
+/// The heading a desktop notification shows for a notification's type.
+pub fn notification_heading(kind: NotificationKind) -> &'static str {
+    match kind {
+        NotificationKind::ActivityMessage => "New Activity Message",
+        NotificationKind::ActivityReply => "New Activity Reply",
+        NotificationKind::Follow => "New Follower",
+        NotificationKind::ActivityMention => "New Activity Mention",
+        NotificationKind::ThreadCommentMention => "New Thread Mention",
+        NotificationKind::ThreadSubscribed => "New Thread Activity",
+        NotificationKind::ThreadCommentReply => "New Thread Reply",
+        NotificationKind::Airing => "New Airing",
+        NotificationKind::ActivityLike => "New Activity Like",
+        NotificationKind::ActivityReplyLike => "New Reply Like",
+        NotificationKind::ThreadLike => "New Thread Like",
+        NotificationKind::ThreadCommentLike => "New Comment Like",
+        NotificationKind::ActivityReplySubscribed => "New Activity Reply",
+        NotificationKind::RelatedMediaAddition => "New Related Media",
+        NotificationKind::MediaDataChange => "Media Updated",
+        NotificationKind::MediaMerge => "Media Merged",
+        NotificationKind::MediaDeletion => "Media Deleted",
+        NotificationKind::MediaSubmissionUpdate => "Media Submission Updated",
+        NotificationKind::StaffSubmissionUpdate => "Staff Submission Updated",
+        NotificationKind::CharacterSubmissionUpdate => "Character Submission Updated",
+        NotificationKind::Unknown => "New Notification",
+    }
+}
+
 /// How often the signed-in feed is polled while the app runs. One request
-/// every three minutes sits far inside the client's per-minute throttle
-/// budget, and the panel can always force a sooner refresh itself.
-pub const NOTIFICATION_POLL: Duration = Duration::from_secs(3 * 60);
+/// every minute keeps the badge and desktop popups timely while staying
+/// inside the client's per-minute throttle budget; the panel can always
+/// force a sooner refresh itself.
+pub const NOTIFICATION_POLL: Duration = Duration::from_secs(60);
 
 /// The most notifications one poll may hand the app layer as popups. A
 /// burst longer than this — a return from a long offline stretch — pops
@@ -475,7 +503,7 @@ impl Notifications {
         }
         // The badge reads the viewer's `unreadNotificationCount`, which only
         // the Viewer query refreshes — ask for one alongside the feed, so a
-        // three-minute-old badge never outlives a poll.
+        // minute-old badge never outlives a poll.
         self.session
             .update(cx, |session, cx| session.refresh_viewer(cx));
         self.refresh(cx);

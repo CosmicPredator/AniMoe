@@ -158,6 +158,12 @@ pub struct Setup {
     /// The `query User` profile body; `None` selects the bundled
     /// `testkit_user.json` fixture.
     pub user_body: Option<String>,
+    /// The `query MediaAdvanced` body; `None` selects the seeded advanced
+    /// search fixture.
+    pub advanced_search_body: Option<String>,
+    /// The `query MediaTagCollection` body; `None` selects the seeded tag
+    /// catalogue fixture.
+    pub tag_collection_body: Option<String>,
     /// The `query CharacterSearch` body; `None` selects the bundled
     /// `testkit_character_search.json` fixture.
     pub character_search_body: Option<String>,
@@ -197,6 +203,8 @@ impl Default for Setup {
             character_body: None,
             staff_body: None,
             user_body: None,
+            advanced_search_body: None,
+            tag_collection_body: None,
             character_search_body: None,
             staff_search_body: None,
             user_search_body: None,
@@ -224,6 +232,10 @@ struct StubConfig {
     trending_body: Option<String>,
     /// The `query Search` answer; `None` selects the seeded fixture.
     search_body: Option<String>,
+    /// The `query MediaAdvanced` answer; `None` selects the seeded fixture.
+    advanced_search_body: Option<String>,
+    /// The `query MediaTagCollection` answer; `None` selects the seeded fixture.
+    tag_collection_body: Option<String>,
     /// The `query Character` detail answer; `None` selects the bundled fixture.
     character_body: Option<String>,
     /// The `query Staff` detail answer; `None` selects the bundled fixture.
@@ -357,6 +369,22 @@ impl Fixture {
     pub fn set_search_body(&self, body: Option<String>) {
         if let Ok(mut config) = self.stub.lock() {
             config.search_body = body;
+        }
+    }
+
+    /// Sets the `query MediaAdvanced` answer body; `None` returns the stub
+    /// to its seeded advanced search fixture.
+    pub fn set_advanced_search_body(&self, body: Option<String>) {
+        if let Ok(mut config) = self.stub.lock() {
+            config.advanced_search_body = body;
+        }
+    }
+
+    /// Sets the `query MediaTagCollection` answer body; `None` returns the
+    /// stub to its seeded tag catalogue fixture.
+    pub fn set_tag_collection_body(&self, body: Option<String>) {
+        if let Ok(mut config) = self.stub.lock() {
+            config.tag_collection_body = body;
         }
     }
 
@@ -528,6 +556,8 @@ fn build(cx: &mut App, dir: Dir, setup: Setup) -> Fixture {
         activity_body: None,
         trending_body: None,
         search_body: None,
+        advanced_search_body: setup.advanced_search_body,
+        tag_collection_body: setup.tag_collection_body,
         character_body: setup.character_body,
         staff_body: setup.staff_body,
         user_body: setup.user_body,
@@ -925,8 +955,67 @@ fn seed_search_body() -> String {
     .to_string()
 }
 
-/// The stub config, snapshot for one request. A poisoned lock fails the
-/// request instead of answering with a half-updated fixture.
+/// The seeded `query MediaAdvanced` answer: a page of 24 entries of the
+/// requested kind, the shape `Page.media(...)` with the full filter set
+/// answers with. The recorded request body carries the variables so a probe
+/// checks every filter mapping. A custom body replaces it through
+/// [`Fixture::set_advanced_search_body`].
+fn seed_advanced_body(kind: &str) -> String {
+    let anime = kind == "ANIME";
+    let items: Vec<serde_json::Value> = (0..24usize)
+        .map(|index| {
+            let id = 300_000 + index as u32;
+            let title = format!("Filtered Result {index}");
+            serde_json::json!({
+                "id": id,
+                "type": kind,
+                "format": if anime { "TV" } else { "MANGA" },
+                "status": if anime { "FINISHED" } else { "RELEASING" },
+                "title": { "romaji": title, "english": null, "native": null, "userPreferred": title },
+                "coverImage": { "extraLarge": null, "large": null, "medium": null },
+                "bannerImage": null,
+                "averageScore": 85,
+                "meanScore": null,
+                "popularity": 120_000,
+                "favourites": 6_000,
+                "genres": ["Action", "Adventure"],
+                "season": "FALL",
+                "seasonYear": 2023,
+                "episodes": if anime { serde_json::json!(24) } else { serde_json::Value::Null },
+                "chapters": if anime { serde_json::Value::Null } else { serde_json::json!(80) },
+                "volumes": if anime { serde_json::Value::Null } else { serde_json::json!(8) },
+                "duration": 24,
+                "isAdult": false,
+                "siteUrl": format!("https://anilist.co/{}/{id}", if anime { "anime" } else { "manga" }),
+            })
+        })
+        .collect();
+    serde_json::json!({
+        "data": { "Page": {
+            "pageInfo": { "total": 48, "perPage": 24, "currentPage": 1, "lastPage": 2, "hasNextPage": true },
+            "media": items,
+        } }
+    })
+    .to_string()
+}
+
+/// The seeded `query MediaTagCollection` answer: a small curated catalogue
+/// with categories, ranks and spoiler flags across the tag picker's groups.
+const SEEDED_TAG_COLLECTION_BODY: &str = r#"{"data":{"MediaTagCollection":[
+{"name":"Magic","description":"Contains magic or magical elements.","category":"Theme-Fantasy","rank":85,"isGeneralSpoiler":false,"isMediaSpoiler":false,"isAdult":false},
+{"name":"Isekai","description":"Transportation to another world.","category":"Setting-Universe","rank":82,"isGeneralSpoiler":false,"isMediaSpoiler":false,"isAdult":false},
+{"name":"Time Skip","description":"The story skips forward in time.","category":"Setting-Time","rank":75,"isGeneralSpoiler":false,"isMediaSpoiler":true,"isAdult":false},
+{"name":"School","description":"Set in or around a school.","category":"Setting-Scene","rank":88,"isGeneralSpoiler":false,"isMediaSpoiler":false,"isAdult":false},
+{"name":"Military","description":"Features military organisations.","category":"Theme-Action","rank":80,"isGeneralSpoiler":false,"isMediaSpoiler":false,"isAdult":false},
+{"name":"Romance","description":"Contains a romantic storyline.","category":"Theme-Romance","rank":90,"isGeneralSpoiler":false,"isMediaSpoiler":false,"isAdult":false},
+{"name":"Super Power","description":"Characters wield supernatural powers.","category":"Theme-Action","rank":86,"isGeneralSpoiler":false,"isMediaSpoiler":false,"isAdult":false},
+{"name":"Demons","description":"Contains demons.","category":"Theme-Fantasy","rank":78,"isGeneralSpoiler":false,"isMediaSpoiler":false,"isAdult":false},
+{"name":"Psychological","description":"Explores mental and emotional states.","category":"Theme-Drama","rank":76,"isGeneralSpoiler":false,"isMediaSpoiler":false,"isAdult":false},
+{"name":"Coming of Age","description":"Follows characters growing up.","category":"Theme-Drama","rank":74,"isGeneralSpoiler":false,"isMediaSpoiler":false,"isAdult":false},
+{"name":"Tragedy","description":"Contains tragic events.","category":"Theme-Drama","rank":72,"isGeneralSpoiler":true,"isMediaSpoiler":false,"isAdult":false},
+{"name":"Female Protagonist","description":"Led by a female character.","category":"Cast-Main Cast","rank":84,"isGeneralSpoiler":false,"isMediaSpoiler":false,"isAdult":false}
+]}}"#;
+
 /// The stub config, snapshot for one request. A poisoned lock fails the
 /// request instead of answering with a half-updated fixture.
 #[derive(Clone)]
@@ -942,6 +1031,8 @@ struct StubSnapshot {
     activity_body: Option<String>,
     trending_body: Option<String>,
     search_body: Option<String>,
+    advanced_search_body: Option<String>,
+    tag_collection_body: Option<String>,
     character_body: Option<String>,
     staff_body: Option<String>,
     user_body: Option<String>,
@@ -963,6 +1054,8 @@ fn snapshot(stub: &Mutex<StubConfig>) -> Option<StubSnapshot> {
         activity_body: config.activity_body.clone(),
         trending_body: config.trending_body.clone(),
         search_body: config.search_body.clone(),
+        advanced_search_body: config.advanced_search_body.clone(),
+        tag_collection_body: config.tag_collection_body.clone(),
         character_body: config.character_body.clone(),
         staff_body: config.staff_body.clone(),
         user_body: config.user_body.clone(),
@@ -1016,6 +1109,8 @@ impl StubTransport {
             activity_body,
             trending_body,
             search_body,
+            advanced_search_body,
+            tag_collection_body,
             character_body,
             staff_body,
             user_body,
@@ -1085,6 +1180,23 @@ impl StubTransport {
             return Ok(response(
                 200,
                 &trending_body.unwrap_or_else(|| seed_trending_body(kind)),
+            ));
+        }
+        if query.contains("query MediaAdvanced") {
+            let kind = if query.contains("\"type\":\"ANIME\"") {
+                "ANIME"
+            } else {
+                "MANGA"
+            };
+            return Ok(response(
+                200,
+                &advanced_search_body.unwrap_or_else(|| seed_advanced_body(kind)),
+            ));
+        }
+        if query.contains("query MediaTagCollection") {
+            return Ok(response(
+                200,
+                &tag_collection_body.unwrap_or_else(|| SEEDED_TAG_COLLECTION_BODY.to_owned()),
             ));
         }
         if query.contains("query Search") {

@@ -1,5 +1,5 @@
 //! Whole-app network state: one offline answer for the whole app rather than
-//! one per screen. Ported from Sonora's `state::network`, minus the probe
+//! one per screen. Follows the reference network-state design, minus the probe
 //! daemon — Phase 1 recovers at the next successful call instead.
 
 use gpui::{App, Entity, EventEmitter, Global};

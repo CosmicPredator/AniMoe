@@ -1,37 +1,37 @@
 //! The Profile screen: a user's page — the banner and avatar hero, the anime
-//! and manga statistics with their per-status breakdown, the favourite
-//! shelves and the recent activity feed, on one sectioned, centred, scrolling
-//! page.
+//! and manga statistics with their chart breakdowns, the favourite shelves
+//! and the recent activity feed, on one sectioned, centred, scrolling page.
 //!
 //! The screen holds no profile data of its own: it reads everything through
 //! the [`Profile`] entity keyed by the destination's name (`"me"` or a user
 //! name), keeps only the page's identity in step with the router, and toasts
 //! the follow failures the store reports.
 
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use gpui::accesskit::Role;
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, Context, Entity, FocusHandle, Focusable, FontWeight, IntoElement, Pixels, Render,
-    ScrollHandle, SharedString, Window, div,
+    AnyElement, App, Context, Entity, FocusHandle, Focusable, FontWeight, IntoElement, MouseButton,
+    Pixels, Render, ScrollHandle, SharedString, Task, Window, div, point, px,
 };
 use router::{Destination, MediaKind, navigate};
 use state::{
-    Activity, CharacterName, CharacterSummary, ME, Media, MediaFormat, MediaListStatus, Profile,
-    ProfileEvent, ProfilePage, ProfileState, Score, Session, StaffName, StaffSummary, StatBlock,
-    StatusCount, User,
+    Activity, CharacterName, CharacterSummary, ME, Media, MediaFormat, Profile, ProfileEvent,
+    ProfilePage, ProfileState, Session, StaffName, StaffSummary, StatBlock, User,
 };
 use ui::{
-    ActiveTheme as _, Artwork, Avatar, Badge, Button, Card, Label, Scrollbar, Scroller, Skeleton,
-    Text, Vacancy, tabular,
+    ActiveTheme as _, Artwork, Avatar, Badge, Button, Card, Dismiss, FORM_CONTEXT, Glass as _,
+    IconButton, Label, ModalFocus, Motion, Scrollbar, Scroller, Skeleton, Text, Vacancy, blurring,
+    ease_out_cubic, pane_fill, tabular,
 };
 
 use crate::chrome::{Chrome, ToastStack, toasts::ToastRequest};
 use crate::shared::date::calendar_date;
 use crate::shared::markdown::Markdown;
 use crate::shared::media_card::MediaCard;
-use crate::shared::status::Status;
+
+mod charts;
 
 /// How many favourites a shelf lays out; the API keeps 25, the page shows a
 /// shelf's worth.
@@ -40,13 +40,83 @@ const FAVOURITES_SHOWN: usize = 8;
 const ACTIVITY_SHOWN: usize = 8;
 /// The cards a shelf lays out while it is still loading.
 const PENDING: usize = 6;
-/// How many entries each statistics breakdown panel lists; the API keeps many,
-/// the page shows the head of each ranking.
-const BREAKDOWN_SHOWN: usize = 6;
+/// The About popup's arrival scale, rise and size shares, the search popup's motion.
+const ABOUT_SCALE: f32 = 0.96;
+const ABOUT_RISE: Pixels = px(8.);
+const ABOUT_WIDTH_SHARE: f32 = 0.40;
+const ABOUT_HEIGHT_SHARE: f32 = 0.82;
 
 /// The fallback glyphs the hero and the failure page stand in with.
 const AVATAR_FALLBACK: &str = "icons/user-round.svg";
 const LOST_ICON: &str = "icons/wifi-off.svg";
+
+/// The About popup's entry and exit clock, matching the global search popup.
+struct Presence {
+    target: f32,
+    from: f32,
+    since: Option<Instant>,
+    span: Duration,
+}
+
+impl Presence {
+    fn new() -> Self {
+        Self {
+            target: 0.,
+            from: 0.,
+            since: None,
+            span: Duration::ZERO,
+        }
+    }
+
+    fn level(&self) -> f32 {
+        let Some(since) = self.since else {
+            return self.from;
+        };
+        let passed = since.elapsed().as_secs_f32() / self.span.as_secs_f32().max(f32::EPSILON);
+        self.from + (self.target - self.from) * passed.clamp(0., 1.)
+    }
+
+    fn turn(&mut self, target: f32, span: Duration, still: bool) {
+        if still || span.is_zero() {
+            self.snap(target);
+            return;
+        }
+        if self.target == target {
+            return;
+        }
+        self.from = self.level();
+        self.target = target;
+        self.span = span;
+        self.since = Some(Instant::now());
+    }
+
+    fn snap(&mut self, target: f32) {
+        self.target = target;
+        self.from = target;
+        self.since = None;
+        self.span = Duration::ZERO;
+    }
+
+    fn tick(&mut self, window: &mut Window, cx: &App) -> f32 {
+        if cx.reduce_motion() && self.since.is_some() {
+            self.snap(self.target);
+            return self.target;
+        }
+        let level = self.level();
+        if let Some(since) = self.since {
+            if since.elapsed() >= self.span {
+                self.snap(self.target);
+                return self.target;
+            }
+            window.request_animation_frame();
+        }
+        level
+    }
+
+    fn visible(&self) -> bool {
+        self.target > 0. || self.level() > 0.
+    }
+}
 
 /// The screen the shell holds for one `Destination::Profile`.
 pub struct ProfileView {
@@ -57,6 +127,12 @@ pub struct ProfileView {
     /// carries it — the store's cache key.
     requested: String,
     bar: Entity<Scrollbar>,
+    /// The About popup's own scroller and focus, opened from the hero button.
+    about_open: bool,
+    about_presence: Presence,
+    about_exit: Option<Task<()>>,
+    about_bar: Entity<Scrollbar>,
+    about_focus: ModalFocus,
     focus: FocusHandle,
 }
 
@@ -74,6 +150,7 @@ impl ProfileView {
         let session = Session::global(cx);
         let me = cx.entity_id();
         let bar = cx.new(|_| Scrollbar::new(ScrollHandle::new()).watching(me));
+        let about_bar = cx.new(|_| Scrollbar::new(ScrollHandle::new()).thin().watching(me));
 
         cx.observe(&profile, |_, _, cx| cx.notify()).detach();
         cx.subscribe(&profile, |this, _, event: &ProfileEvent, cx| {
@@ -102,6 +179,11 @@ impl ProfileView {
             toasts,
             requested: ME.to_owned(),
             bar,
+            about_open: false,
+            about_presence: Presence::new(),
+            about_exit: None,
+            about_bar,
+            about_focus: ModalFocus::new(cx),
             focus: cx.focus_handle(),
         }
     }
@@ -121,6 +203,10 @@ impl ProfileView {
             self.requested = requested.to_owned();
             self.bar
                 .update(cx, |bar, _| bar.scroll().set_offset(gpui::Point::default()));
+            self.about_open = false;
+            self.about_presence.snap(0.);
+            self.about_exit = None;
+            self.about_focus.clear();
         }
         cx.notify();
     }
@@ -223,6 +309,27 @@ impl ProfileView {
         if user.is_follower.unwrap_or(false) {
             badge_row = badge_row.child(Badge::text("Follows you"));
         }
+        if user
+            .about
+            .as_deref()
+            .is_some_and(|about| !about.trim().is_empty())
+        {
+            badge_row = badge_row.child(
+                Button::new("profile-about-open")
+                    .ghost()
+                    .small()
+                    .icon(icons::path("icons/info.svg"))
+                    .label("About")
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.about_open = true;
+                        this.about_exit = None;
+                        this.about_presence
+                            .turn(1., Motion::Base.span(), cx.reduce_motion());
+                        this.about_focus.take_own(window, cx);
+                        cx.notify();
+                    })),
+            );
+        }
         badge_row = badge_row.child(
             Button::new("profile-site")
                 .ghost()
@@ -312,7 +419,7 @@ impl ProfileView {
     }
 
     /// The statistics: one group per kind the user has statistics for, each
-    /// with its four summary tiles and its per-status breakdown.
+    /// with its four summary tiles and its chart breakdowns.
     fn stats(&self, user: &User, cx: &Context<Self>) -> AnyElement {
         let theme = *cx.theme();
         let groups: Vec<AnyElement> = [
@@ -337,6 +444,9 @@ impl ProfileView {
                 "anime" => stats.anime.as_ref(),
                 _ => stats.manga.as_ref(),
             })?;
+            if !charts::has_content(block) {
+                return None;
+            }
             let progress = match key {
                 "anime" => block.episodes_watched,
                 _ => block.chapters_read,
@@ -349,8 +459,7 @@ impl ProfileView {
                     .gap(theme.metrics.pad)
                     .child(Label::new(kind).title().heading(id, 2))
                     .child(self.stat_tiles(cx, progress_label, days_label, progress, block))
-                    .child(self.status_breakdown(&block.statuses, cx))
-                    .child(self.stat_breakdown(block, key, cx))
+                    .child(charts::stat_charts(block, key, cx))
                     .into_any_element(),
             )
         })
@@ -413,253 +522,6 @@ impl ProfileView {
                             .text_size(theme.text(Text::Tiny)),
                     )
             }))
-            .into_any_element()
-    }
-
-    /// The block's per-status counts as a quiet row of coloured dots, one per
-    /// status the API reported. Statuses AniList did not report are left out
-    /// rather than guessed at zero.
-    fn status_breakdown(&self, statuses: &[StatusCount], cx: &Context<Self>) -> AnyElement {
-        let theme = *cx.theme();
-        let rows: Vec<AnyElement> = statuses
-            .iter()
-            .enumerate()
-            .filter_map(|(index, entry)| {
-                let status = status_of(entry.status)?;
-                Some(
-                    div()
-                        .flex()
-                        .flex_none()
-                        .items_center()
-                        .gap_2()
-                        .child(
-                            div()
-                                .flex_none()
-                                .size(theme.text(Text::Small))
-                                .rounded_full()
-                                .bg(status.color(cx)),
-                        )
-                        .child(
-                            Label::new(format!("{} {}", status.name(), entry.count))
-                                .spoken(("profile-status", index))
-                                .text_size(theme.text(Text::Small))
-                                .text_color(theme.muted_foreground),
-                        )
-                        .into_any_element(),
-                )
-            })
-            .collect();
-        if rows.is_empty() {
-            return div().into_any_element();
-        }
-        div()
-            .flex()
-            .flex_wrap()
-            .w_full()
-            .items_center()
-            .gap_x(theme.metrics.pad * 2.)
-            .gap_y_1()
-            .children(rows)
-            .into_any_element()
-    }
-
-    /// The block's richer rankings: one compact panel per non-empty breakdown,
-    /// capped at [`BREAKDOWN_SHOWN`]. A kind with no breakdown data renders
-    /// nothing rather than an empty grid.
-    fn stat_breakdown(
-        &self,
-        block: &StatBlock,
-        kind: &'static str,
-        cx: &Context<Self>,
-    ) -> AnyElement {
-        let theme = *cx.theme();
-        let format = state::score_format(cx);
-        let mut sections: Vec<(&'static str, &'static str, Vec<StatEntry>)> = Vec::new();
-        let mut add = |title: &'static str, key: &'static str, entries: Vec<StatEntry>| {
-            if !entries.is_empty() {
-                sections.push((title, key, entries));
-            }
-        };
-
-        add(
-            "Top genres",
-            "genres",
-            block
-                .genres
-                .iter()
-                .take(BREAKDOWN_SHOWN)
-                .map(|entry| StatEntry {
-                    label: non_empty(&entry.genre, "Unknown genre"),
-                    count: entry.count,
-                    mean_score: entry.mean_score,
-                    staff_id: None,
-                })
-                .collect(),
-        );
-        add(
-            "Top tags",
-            "tags",
-            block
-                .tags
-                .iter()
-                .take(BREAKDOWN_SHOWN)
-                .map(|entry| StatEntry {
-                    label: non_empty(&entry.tag, "Unknown tag"),
-                    count: entry.count,
-                    mean_score: entry.mean_score,
-                    staff_id: None,
-                })
-                .collect(),
-        );
-        add(
-            "Top voice actors",
-            "voice-actors",
-            block
-                .voice_actors
-                .iter()
-                .take(BREAKDOWN_SHOWN)
-                .map(|entry| StatEntry {
-                    label: staff_name(&entry.voice_actor_name),
-                    count: entry.count,
-                    mean_score: entry.mean_score,
-                    staff_id: entry
-                        .voice_actor_id
-                        .map(|id| SharedString::from(id.get().to_string())),
-                })
-                .collect(),
-        );
-        add(
-            "Studios",
-            "studios",
-            block
-                .studios
-                .iter()
-                .take(BREAKDOWN_SHOWN)
-                .map(|entry| StatEntry {
-                    label: non_empty(&entry.studio_name, "Unknown studio"),
-                    count: entry.count,
-                    mean_score: entry.mean_score,
-                    staff_id: None,
-                })
-                .collect(),
-        );
-        add(
-            "Staff",
-            "staff",
-            block
-                .staff
-                .iter()
-                .take(BREAKDOWN_SHOWN)
-                .map(|entry| StatEntry {
-                    label: staff_name(&entry.staff_name),
-                    count: entry.count,
-                    mean_score: entry.mean_score,
-                    staff_id: entry
-                        .staff_id
-                        .map(|id| SharedString::from(id.get().to_string())),
-                })
-                .collect(),
-        );
-        add(
-            "Formats",
-            "formats",
-            block
-                .formats
-                .iter()
-                .take(BREAKDOWN_SHOWN)
-                .map(|entry| StatEntry {
-                    label: SharedString::from(format_name(entry.format)),
-                    count: entry.count,
-                    mean_score: entry.mean_score,
-                    staff_id: None,
-                })
-                .collect(),
-        );
-        add(
-            "Scores",
-            "scores",
-            block
-                .scores
-                .iter()
-                .take(BREAKDOWN_SHOWN)
-                .map(|entry| StatEntry {
-                    label: match entry.score {
-                        Some(score) => {
-                            SharedString::from(state::score_label(format, Score(f32::from(score))))
-                        }
-                        None => SharedString::from("Unscored"),
-                    },
-                    count: entry.count,
-                    mean_score: entry.mean_score,
-                    staff_id: None,
-                })
-                .collect(),
-        );
-        add(
-            "Release years",
-            "release-years",
-            block
-                .release_years
-                .iter()
-                .take(BREAKDOWN_SHOWN)
-                .map(|entry| StatEntry {
-                    label: match entry.release_year {
-                        Some(year) => SharedString::from(year.to_string()),
-                        None => SharedString::from("Unknown year"),
-                    },
-                    count: entry.count,
-                    mean_score: entry.mean_score,
-                    staff_id: None,
-                })
-                .collect(),
-        );
-        add(
-            "Start years",
-            "start-years",
-            block
-                .start_years
-                .iter()
-                .take(BREAKDOWN_SHOWN)
-                .map(|entry| StatEntry {
-                    label: match entry.start_year {
-                        Some(year) => SharedString::from(year.to_string()),
-                        None => SharedString::from("Unknown year"),
-                    },
-                    count: entry.count,
-                    mean_score: entry.mean_score,
-                    staff_id: None,
-                })
-                .collect(),
-        );
-        add(
-            "Lengths",
-            "lengths",
-            block
-                .lengths
-                .iter()
-                .take(BREAKDOWN_SHOWN)
-                .map(|entry| StatEntry {
-                    label: non_empty(&entry.length, "Unknown length"),
-                    count: entry.count,
-                    mean_score: entry.mean_score,
-                    staff_id: None,
-                })
-                .collect(),
-        );
-
-        let panels: Vec<AnyElement> = sections
-            .into_iter()
-            .map(|(title, key, entries)| stat_panel(kind, key, title, entries, cx))
-            .collect();
-        if panels.is_empty() {
-            return div().into_any_element();
-        }
-        div()
-            .flex()
-            .flex_wrap()
-            .w_full()
-            .gap(theme.metrics.pad * 2.)
-            .children(panels)
             .into_any_element()
     }
 
@@ -894,24 +756,210 @@ impl ProfileView {
             .into_any_element()
     }
 
-    /// The about text: the user's AniList markdown rendered natively under
-    /// its own heading. Absent text shows nothing.
-    fn about(&self, user: &User, cx: &Context<Self>) -> AnyElement {
-        let doc = ui::markdown::parse(user.about.as_deref().unwrap_or_default());
-        if doc.is_empty() {
-            return div().into_any_element();
+    /// Whether the About popup is on screen, including its exit animation.
+    pub(crate) fn about_is_visible(&self) -> bool {
+        self.about_open || self.about_presence.visible()
+    }
+
+    /// The About popup overlay, ticked for the frame: the shell renders it
+    /// deferred so it centres on the whole window, like the search popup.
+    pub(crate) fn about_overlay(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let raw = self.about_presence.tick(window, cx);
+        if !self.about_is_visible() {
+            return None;
         }
+        let user = self.profile.read(cx).page(&self.requested)?.user.clone();
+        let shown = ease_out_cubic(raw);
+        Some(self.about_popup(&user, shown, window, cx))
+    }
+
+    /// Closes the About popup and returns the focus to where it was. The
+    /// exit animation plays out before the overlay is dropped; reduced motion
+    /// closes it at once.
+    fn close_about(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.about_open {
+            return;
+        }
+        self.about_open = false;
+        self.about_focus.release(window, cx);
+        self.about_exit = None;
+        self.about_presence
+            .turn(0., Motion::Quick.span(), cx.reduce_motion());
+        if self.about_presence.since.is_some() {
+            let span = self.about_presence.span;
+            self.about_exit = Some(cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(span).await;
+                this.update(cx, |this, cx| {
+                    if this.about_open {
+                        return;
+                    }
+                    this.about_presence.snap(0.);
+                    this.about_exit = None;
+                    cx.notify();
+                })
+                .ok();
+            }));
+        }
+        cx.notify();
+    }
+
+    /// The About popup: the user's AniList markdown in a frosted floating
+    /// pane like the global search popup, animated in and out over the page.
+    fn about_popup(
+        &self,
+        user: &User,
+        shown: f32,
+        window: &mut Window,
+        cx: &Context<Self>,
+    ) -> AnyElement {
         let theme = *cx.theme();
+        let doc = ui::markdown::parse(user.about.as_deref().unwrap_or_default());
+        let viewport = window.viewport_size();
+        let panel_w = (viewport.width * ABOUT_WIDTH_SHARE)
+            .min(viewport.width - theme.metrics.inset * 2.)
+            .max(theme.metrics.poster * 3.5);
+        let panel_h = (viewport.height * ABOUT_HEIGHT_SHARE)
+            .min(viewport.height - theme.metrics.inset * 4.)
+            .max(theme.metrics.control * 12.);
+        let scale = ABOUT_SCALE + (1. - ABOUT_SCALE) * shown;
+        let rise = ABOUT_RISE * (1. - shown);
+        let frosting = blurring(cx);
+        let open = self.about_open;
+        let close = cx.listener(|this, _, window, cx| this.close_about(window, cx));
         div()
+            .id("profile-about-overlay")
+            .role(Role::Dialog)
+            .aria_label("About")
+            .absolute()
+            .inset_0()
             .flex()
             .flex_col()
-            .w_full()
-            .gap(theme.metrics.pad)
-            .child(Label::new("About").title().heading("profile-about", 2))
-            .child(div().w_full().min_w_0().child(Markdown::from_blocks(
-                format!("profile-about-{}", user.id.get()),
-                doc.blocks,
-            )))
+            .items_center()
+            .justify_start()
+            .pt(theme.metrics.inset * 2.5)
+            .child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .bg(theme.overlay)
+                    .when(shown < 1., |scrim| scrim.opacity(shown))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, window, cx| {
+                            this.close_about(window, cx);
+                        }),
+                    ),
+            )
+            .child(
+                div()
+                    .relative()
+                    .flex()
+                    .flex_col()
+                    .w(panel_w)
+                    .h(panel_h)
+                    .max_w_full()
+                    .when(frosting, |frame| {
+                        frame.pane_frost_under(theme.radius, shown)
+                    })
+                    .child(
+                        div()
+                            .id("profile-about-popup")
+                            .role(Role::Dialog)
+                            .aria_label("About")
+                            .relative()
+                            .occlude()
+                            .flex()
+                            .flex_col()
+                            .w_full()
+                            .h_full()
+                            .rounded(theme.radius)
+                            .border_1()
+                            .border_color(theme.border)
+                            .bg(pane_fill(cx))
+                            .text_color(theme.foreground)
+                            .shadow_lg()
+                            .overflow_hidden()
+                            .when(shown < 1., |panel| {
+                                panel
+                                    .layer_scale(scale)
+                                    .layer_translate(point(px(0.), rise))
+                                    .opacity(shown)
+                            })
+                            .key_context(FORM_CONTEXT)
+                            .track_focus(self.about_focus.handle())
+                            .on_action(cx.listener(|this, _: &Dismiss, window, cx| {
+                                this.close_about(window, cx)
+                            }))
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_none()
+                                    .items_center()
+                                    .justify_between()
+                                    .gap(theme.metrics.pad)
+                                    .px(theme.metrics.inset)
+                                    .pt(theme.metrics.inset)
+                                    .pb(theme.metrics.pad)
+                                    .child(
+                                        Label::new(format!("About {}", user.name))
+                                            .title()
+                                            .heading("profile-about-title", 2),
+                                    )
+                                    .child(
+                                        IconButton::new(
+                                            "profile-about-close",
+                                            icons::path("icons/x.svg"),
+                                        )
+                                        .small()
+                                        .name("Close about")
+                                        .tooltip("Close")
+                                        .on_click(close),
+                                    ),
+                            )
+                            .child(
+                                div().flex_1().min_h_0().overflow_hidden().child(
+                                    Scroller::new("profile-about-scroll", &self.about_bar)
+                                        .h_full()
+                                        .hold()
+                                        .fade_scrolled(theme.metrics.inset)
+                                        .fade_remaining(theme.metrics.inset)
+                                        .child(
+                                            div()
+                                                .flex()
+                                                .flex_col()
+                                                .w_full()
+                                                .min_w_0()
+                                                .px(theme.metrics.inset)
+                                                .pb(theme.metrics.inset)
+                                                .child(Markdown::from_blocks(
+                                                    format!("profile-about-{}", user.id.get()),
+                                                    doc.blocks,
+                                                )),
+                                        ),
+                                ),
+                            )
+                            .when(!open, |panel| {
+                                panel.child(
+                                    div()
+                                        .id("profile-about-shield")
+                                        .absolute()
+                                        .inset_0()
+                                        .occlude()
+                                        .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                                            cx.stop_propagation()
+                                        })
+                                        .on_mouse_down(MouseButton::Right, |_, _, cx| {
+                                            cx.stop_propagation()
+                                        }),
+                                )
+                            }),
+                    ),
+            )
             .into_any_element()
     }
 }
@@ -1022,6 +1070,32 @@ impl Render for ProfileView {
         let content_w = (page_w - pad * 2.).max(theme.metrics.poster * 2.);
         let state = self.profile.read(cx).state(&self.requested);
 
+        let body = match state {
+            ProfileState::Failed(reason) => self.failure(&reason, cx),
+            ProfileState::Loading => div()
+                .flex()
+                .flex_1()
+                .min_h_0()
+                .items_start()
+                .justify_center()
+                .child(
+                    div()
+                        .w(content_w)
+                        .min_w_0()
+                        .pt(pad)
+                        .child(skeleton(content_w, cx)),
+                )
+                .into_any_element(),
+            ProfileState::Ready => {
+                let Some(page) = self.profile.read(cx).page(&self.requested) else {
+                    // A page flipped ready and stale within one frame;
+                    // draw as loading rather than a blank sheet.
+                    return div().into_any_element();
+                };
+                self.page(page, content_w, cx)
+            }
+        };
+
         div()
             .id("profile")
             .role(Role::Main)
@@ -1030,31 +1104,7 @@ impl Render for ProfileView {
             .flex_col()
             .size_full()
             .min_h_0()
-            .child(match state {
-                ProfileState::Failed(reason) => self.failure(&reason, cx),
-                ProfileState::Loading => div()
-                    .flex()
-                    .flex_1()
-                    .min_h_0()
-                    .items_start()
-                    .justify_center()
-                    .child(
-                        div()
-                            .w(content_w)
-                            .min_w_0()
-                            .pt(pad)
-                            .child(skeleton(content_w, cx)),
-                    )
-                    .into_any_element(),
-                ProfileState::Ready => {
-                    let Some(page) = self.profile.read(cx).page(&self.requested) else {
-                        // A page flipped ready and stale within one frame;
-                        // draw as loading rather than a blank sheet.
-                        return div().into_any_element();
-                    };
-                    self.page(page, content_w, cx)
-                }
-            })
+            .child(body)
             .into_any_element()
     }
 }
@@ -1087,8 +1137,7 @@ impl ProfileView {
                                 .child(self.hero(page, content_w, cx))
                                 .child(self.stats(&page.user, cx))
                                 .child(self.favourites(&page.user, cx))
-                                .child(self.activity(page, cx))
-                                .child(self.about(&page.user, cx)),
+                                .child(self.activity(page, cx)),
                         ),
                     ),
             )
@@ -1099,19 +1148,6 @@ impl ProfileView {
 // ---------------------------------------------------------------------------
 // Vocabulary the wire types need from the view side
 // ---------------------------------------------------------------------------
-
-/// The view-side status a wire status names, or `None` for the unknown one.
-fn status_of(status: MediaListStatus) -> Option<Status> {
-    Some(match status {
-        MediaListStatus::Current => Status::Current,
-        MediaListStatus::Planning => Status::Planning,
-        MediaListStatus::Completed => Status::Completed,
-        MediaListStatus::Paused => Status::Paused,
-        MediaListStatus::Dropped => Status::Dropped,
-        MediaListStatus::Repeating => Status::Repeating,
-        MediaListStatus::Unknown => return None,
-    })
-}
 
 /// The router kind a wire media kind names.
 fn router_kind(kind: state::MediaKind) -> MediaKind {
@@ -1259,106 +1295,6 @@ fn donator_label(user: &User) -> Option<SharedString> {
         (None, Some(tier)) => Some(SharedString::from(format!("Donator tier {tier}"))),
         (None, None) => None,
     }
-}
-
-/// One row of a statistics breakdown panel.
-struct StatEntry {
-    label: SharedString,
-    count: u32,
-    mean_score: f32,
-    /// The staff page a clickable row opens, when the entry carries an id.
-    staff_id: Option<SharedString>,
-}
-
-/// One breakdown panel: a title over its capped, ranked rows. Rows with a
-/// known staff id open that staff member's page.
-fn stat_panel(
-    kind: &'static str,
-    key: &'static str,
-    title: &'static str,
-    entries: Vec<StatEntry>,
-    cx: &gpui::App,
-) -> AnyElement {
-    let theme = *cx.theme();
-    let rows = entries.into_iter().enumerate().map(|(index, entry)| {
-        let StatEntry {
-            label: name,
-            count,
-            mean_score,
-            staff_id,
-        } = entry;
-        let aria = staff_id
-            .as_ref()
-            .map(|_| SharedString::from(format!("Open {name}")));
-        let mut row = div()
-            .id(format!("profile-stat-{kind}-{key}-{index}"))
-            .flex()
-            .items_center()
-            .w_full()
-            .min_w_0()
-            .gap_2()
-            .px(theme.metrics.pad / 2.)
-            .py(theme.metrics.pad / 4.)
-            .rounded(theme.radius)
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .text_size(theme.text(Text::Small))
-                    .child(name),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .gap_2()
-                    .font_features(tabular())
-                    .child(
-                        div()
-                            .text_size(theme.text(Text::Tiny))
-                            .text_color(theme.muted_foreground)
-                            .child(count.to_string()),
-                    )
-                    .when(mean_score > 0., |value| {
-                        value.child(
-                            div()
-                                .text_size(theme.text(Text::Small))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child(format!("{mean_score:.1}")),
-                        )
-                    }),
-            );
-        if let Some(staff_id) = staff_id {
-            let destination = Destination::Staff(staff_id);
-            row = row
-                .role(Role::Button)
-                .aria_label(aria.unwrap_or_default())
-                .cursor_pointer()
-                .hover(|style| style.bg(theme.table_hover))
-                .on_click(move |_, _, cx| navigate(destination.clone(), cx));
-        }
-        row
-    });
-
-    div()
-        .flex()
-        .flex_1()
-        .flex_col()
-        .min_w(theme.metrics.poster * 1.75)
-        .gap(theme.metrics.pad / 2.)
-        .px(theme.metrics.pad * 1.5)
-        .py(theme.metrics.pad * 1.5)
-        .rounded(theme.radius)
-        .bg(theme.muted)
-        .child(
-            Label::new(title)
-                .eyebrow()
-                .heading(format!("profile-stat-{kind}-{key}-title"), 3),
-        )
-        .children(rows)
-        .into_any_element()
 }
 
 /// A trimmed non-empty string, or its fallback label.

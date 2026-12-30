@@ -888,8 +888,8 @@ impl LibraryView {
         let status = self.status_filter();
 
         let title = match self.kind {
-            MediaKind::Anime => "Anime Library",
-            MediaKind::Manga => "Manga Library",
+            MediaKind::Anime => "Anime",
+            MediaKind::Manga => "Manga",
         };
         let status_label = format!(
             "{} · {}",

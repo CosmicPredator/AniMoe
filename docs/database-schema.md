@@ -1,8 +1,8 @@
 # AniMoe — Database Schema
 
 Status: **Design — awaiting approval.** SQLite persistence for the `storage` crate (GPUI-free).
-Parent document: `docs/architecture.md`. All connection-policy numbers and the two-file store
-split are **verified Sonora patterns** (`sonora-core/crates/storage/src/lib.rs:22-316`,
+Parent document: `docs/architecture.md`. Connection-policy numbers and the two-file store
+split follow the patterns studied in the Sonora reference (`sonora-core/crates/storage/src/lib.rs:22-316`,
 `cache.rs:22-243`).
 
 ---
@@ -14,9 +14,9 @@ split are **verified Sonora patterns** (`sonora-core/crates/storage/src/lib.rs:2
 | `state.sqlite` | **Authoritative user data**: list entries, custom lists, mutation queue, accounts metadata, app_state kv | immediately on user intent (optimistic writes) |
 | `cache.sqlite` | **Reconstructible data**: media pages/details, viewer, airing schedule, notifications, activity | after every successful load |
 
-Rationale (Sonora-verified distinction): keeps user-authoritative data out of "delete the cache
+Rationale (reference distinction): keeps user-authoritative data out of "delete the cache
 to fix the app" flows, and lets the settings/preferences file stay for deliberate preferences
-only (`settings.toml` per AGENTS.md stack; Sonora's `settings.rs:1-6` rule: *"Everything the app
+only (`settings.toml` per AGENTS.md stack; reference `settings.rs:1-6` rule: *"Everything the app
 changes on its own while running … goes in state.sqlite"*).
 
 ## 2. `cache.sqlite`
@@ -73,7 +73,7 @@ CREATE TABLE IF NOT EXISTS viewer_cache (
 ```
 
 **Last-load-wins writes are mandatory** for every table: a `write_newer(requested_at, row)`
-compare (Sonora-verified `cache.rs:39-140`) so a slow stale answer can never overwrite a newer
+compare (reference `cache.rs:39-140`) so a slow stale answer can never overwrite a newer
 one — critical for the detail screen where a user opens media A then media B in quick succession.
 
 ## 3. `state.sqlite`
@@ -165,10 +165,10 @@ CREATE TABLE IF NOT EXISTS mutation_queue (
 | List entries (cached copy) | none | wholesale-invalidate on any successful mutation; `Library` entity is authoritative |
 
 **Invalidation events** (entity-level, beyond TTLs): sign-out clears viewer/notifications/
-activity rows; `Network::Reconnected` triggers subscribed screens to reload (Sonora
+activity rows; `Network::Reconnected` triggers subscribed screens to reload (reference
 `root.rs:294-297`); library page caches bump on mutation success.
 
-## 6. Connection policy (verified Sonora numbers, `storage/src/lib.rs:133-316`)
+## 6. Connection policy (reference numbers, `storage/src/lib.rs:133-316`)
 
 - Pooled connections, cap 4 idle; on drop the connection sheds its page cache and returns to the
   pool.
@@ -179,16 +179,16 @@ activity rows; `Network::Reconnected` triggers subscribed screens to reload (Son
 
 ## 7. Migrations
 
-**Apply-if-missing schema + ad-hoc fixups, not a versioned migration framework** — Sonora's
-verified approach (`cache.rs:229-243` detects a missing column, adds it, drops rows for rescan).
+**Apply-if-missing schema + ad-hoc fixups, not a versioned migration framework** — the reference
+approach (`cache.rs:229-243` detects a missing column, adds it, drops rows for rescan).
 `CREATE TABLE IF NOT EXISTS` on every open; procedural fixups for the rare column additions;
 cross-launch compatibility maintained by "read what the last release wrote" convention plus the
 `payload_json` columns (schema drift in new API fields never requires a migration).
 
 ## 8. Image cache is NOT SQLite
 
-Poster/banner bytes stay a **directory file cache inside the GPUI HTTP shim** exactly as
-Sonora's `DiskCache` (`http.rs:262-436`): one file per SHA-256(url), 128 MiB cap, hourly sweep,
+Poster/banner bytes stay a **directory file cache inside the GPUI HTTP shim** following
+the reference `DiskCache` (`http.rs:262-436`): one file per SHA-256(url), 128 MiB cap, hourly sweep,
 LRU-touch. SQLite is the wrong tool for opaque blobs; the shim's `shareable()` gate guarantees
 GraphQL POSTs never land in it.
 
@@ -198,5 +198,5 @@ GraphQL POSTs never land in it.
   (spawn_blocking); the image cache sweeps hourly inside the shim.
 - Payload growth (synopses/tags) bounded by the prune cadence; `fields_hash` prevents
   partial-detail rows from masquerading as complete.
-- Shutdown: `cx.on_app_quit` flushes debounced writes + WAL checkpoint (Sonora
+- Shutdown: `cx.on_app_quit` flushes debounced writes + WAL checkpoint (reference
   `settings.rs:3383-3396`).

@@ -1,0 +1,61 @@
+name: Feature request
+description: Suggest a new feature or improvement for AniMoe
+title: "feat: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping improve AniMoe. Please describe the problem you want solved before the solution you have in mind.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem are you trying to solve?
+      description: What is missing, awkward or slow today?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: What should AniMoe do? Include mockups or design references if helpful.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Any other approaches or workarounds you thought about.
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Home
+        - Explore
+        - Library (Anime/Manga)
+        - Media details
+        - Characters / Staff
+        - Profile
+        - Search
+        - Activity / Notifications
+        - Settings / Appearance
+        - Tracking / Tray
+        - Platforms & packaging
+        - Other
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: I searched existing issues and this is not a duplicate.
+          required: true
+        - label: I understand AniMoe is under active development and features may change.
+          required: true

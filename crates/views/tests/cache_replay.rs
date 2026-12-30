@@ -25,11 +25,14 @@
 //! No `window.refresh()` is used: a refresh sets `refreshing` and would defeat every
 //! cache, so each tick is a plain dirty-view frame driven by `cx.notify()` on the rig only.
 
+mod support;
+
 use std::borrow::Cow;
 use std::cell::Cell;
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
+use support::HeadlessAppContext;
 
 use gpui::prelude::*;
 use gpui::{
@@ -196,13 +199,13 @@ impl Render for OverlayRig {
     }
 }
 
-fn context() -> gpui::HeadlessAppContext {
+fn context() -> HeadlessAppContext {
     let text_system = gpui_platform::current_platform(true).text_system();
-    gpui::HeadlessAppContext::with_platform(text_system, Arc::new(()), || Ok(None))
+    HeadlessAppContext::with_platform(text_system, Arc::new(()), || Ok(None))
 }
 
 /// Adds the bundled fonts so text style resolution matches the app harnesses.
-fn fonts(cx: &mut gpui::HeadlessAppContext) {
+fn fonts(cx: &mut HeadlessAppContext) {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/fonts");
     let mut faces = Vec::new();
     for face in [
@@ -223,7 +226,7 @@ fn fonts(cx: &mut gpui::HeadlessAppContext) {
 
 /// One natural frame: the rig is already dirty from `step`; this update draws
 /// the window once without forcing `refreshing`.
-fn frame<V: Render>(cx: &mut gpui::HeadlessAppContext, handle: WindowHandle<V>) {
+fn frame<V: Render>(cx: &mut HeadlessAppContext, handle: WindowHandle<V>) {
     cx.update_window(handle.into(), |_, _, _| ()).ok();
     cx.run_until_parked();
 }

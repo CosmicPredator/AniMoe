@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100">
+  <defs>
+    <linearGradient id="rank-grad" x1="18%" y1="0%" x2="82%" y2="100%">
+      <stop offset="0%" stop-color="#FFF6C9"/>
+      <stop offset="38%" stop-color="#FFD24A"/>
+      <stop offset="78%" stop-color="#C47A0A"/>
+      <stop offset="100%" stop-color="#FFE9A3"/>
+    </linearGradient>
+  </defs>
+  <path d="M27.21 46.00 28.68 36.97H21.51L20.04 46.00H14.54L16.02 36.97H11.03L11.97 31.49H16.91L18.08 24.45H13.11L14.03 18.95H18.97L20.45 9.92H25.95L24.47 18.95H31.66L33.14 9.92H38.63L37.16 18.95H42.12L41.20 24.45H36.24L35.10 31.49H40.06L39.12 36.97H34.18L32.70 46.00ZM22.41 31.49H29.58L30.74 24.45H23.57Z M88.97 9.00V91.00H72.19V23.80H71.63L52.87 37.07V21.71L70.97 9.00Z" fill="none" stroke="#0A0A0C" stroke-width="11" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M27.21 46.00 28.68 36.97H21.51L20.04 46.00H14.54L16.02 36.97H11.03L11.97 31.49H16.91L18.08 24.45H13.11L14.03 18.95H18.97L20.45 9.92H25.95L24.47 18.95H31.66L33.14 9.92H38.63L37.16 18.95H42.12L41.20 24.45H36.24L35.10 31.49H40.06L39.12 36.97H34.18L32.70 46.00ZM22.41 31.49H29.58L30.74 24.45H23.57Z M88.97 9.00V91.00H72.19V23.80H71.63L52.87 37.07V21.71L70.97 9.00Z" fill="url(#rank-grad)"/>
+</svg>

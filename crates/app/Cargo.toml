@@ -18,9 +18,10 @@ futures.workspace = true
 gpui.workspace = true
 gpui_platform.workspace = true
 icons.workspace = true
+image.workspace = true
 input.workspace = true
-ksni.workspace = true
 log.workspace = true
+notify-rust.workspace = true
 reqwest.workspace = true
 router.workspace = true
 rustls.workspace = true
@@ -35,8 +36,15 @@ tracing-subscriber.workspace = true
 ui.workspace = true
 views.workspace = true
 
+[target.'cfg(target_os = "linux")'.dependencies]
+ksni.workspace = true
+
+[target.'cfg(any(target_os = "windows", target_os = "macos"))'.dependencies]
+tray-icon = { version = "0.29", default-features = false }
+
 [build-dependencies]
 embed.workspace = true
+embed-resource = "3.0"
 
 [dev-dependencies]
 tempfile.workspace = true

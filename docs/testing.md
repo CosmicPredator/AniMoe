@@ -15,12 +15,12 @@ describes a check that was not actually run. Related: `docs/release.md`, `docs/k
 | rustc | `rustc 1.100.0 (0ef1bc386 2026-11-09)` | `rustc --version` |
 | cargo | `cargo 1.100.0 (3acc79c0c 2026-11-05)` | `cargo --version` |
 | Edition | 2024 (workspace-level) | `Cargo.toml` `[workspace.package]` |
-| GPUI | `sonorahq/gpui` fork `0.3.0` at rev `863918372b0be02a0034968acaaf3ae2c1238dd0` | `Cargo.toml:14-15`, `Cargo.lock` |
+| GPUI | `sonorahq/gpui` fork `0.3.0` at rev `2fb8c01ae0ab4b361ccb38728fe56141eb2a66ea` | `Cargo.toml:14-15`, `Cargo.lock` |
 | Platform of all results | Linux (Wayland/X11 features compiled; runtime paths macOS/Windows **not** executed here) | see `docs/known-issues.md` KI-13 |
 
 The GPUI rev pin is byte-identical in `Cargo.toml` (both `gpui` and `gpui_platform`) and in the
 `Cargo.lock` source entries; `cargo tree` resolves `gpui v0.3.0
-(github.com/sonorahq/gpui?rev=8639183…)`. Do not run `cargo update` casually: the fork API
+(github.com/sonorahq/gpui?rev=2fb8c01…)`. Do not run `cargo update` casually: the fork API
 surface at that rev is load-bearing (`cached`, fork-only replay gate, backdrop, headless test
 context).
 

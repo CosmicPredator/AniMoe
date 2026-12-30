@@ -8,10 +8,9 @@ pub use toasts::ToastStack;
 
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 use gpui::Decorations;
-use gpui::accesskit::Role;
 use gpui::prelude::*;
-use gpui::{App, Div, Entity, Global, Pixels, SharedString, Stateful, Window, div, px};
-use ui::{ActiveTheme as _, Label, MIN_CONTENT, Rounding};
+use gpui::{App, Entity, Global, Pixels, Window, px};
+use ui::{ActiveTheme as _, MIN_CONTENT, Rounding};
 
 /// The width a page takes out of a content area of `content`. A page stops at the theme's page
 /// metric and centres what is left of the content area around itself.
@@ -32,28 +31,6 @@ pub(crate) fn cap(min: Pixels, max: Pixels, keep: Pixels, window: &Window) -> Pi
 /// The content area a window leaves beside a sidebar `left` wide.
 pub(crate) fn content_beside(left: Pixels, window: &Window) -> Pixels {
     (window.viewport_size().width - left).max(MIN_CONTENT)
-}
-
-/// A heading over a group of rows, sized like a settings group's heading and left where the
-/// glyphs of the rows below it start. The caller positions it for its own sidebar or page.
-pub(crate) fn section_label(name: &'static str, cx: &App) -> Stateful<Div> {
-    let id = SharedString::from(format!("chrome-section-{name}"));
-
-    div()
-        .id(id)
-        .role(Role::Heading)
-        .aria_label(name)
-        .flex()
-        .flex_none()
-        .items_end()
-        .h(cx.theme().metrics.list_row)
-        .px_2()
-        .pb_1()
-        .child(
-            Label::new(name)
-                .eyebrow()
-                .font_weight(gpui::FontWeight::MEDIUM),
-        )
 }
 
 /// The radius every element touching a corner of the window rounds that corner with, or `None`

@@ -52,10 +52,10 @@ pub const THRESHOLD_STEP: u32 = 5;
 /// The default watch fraction a file must reach before progress moves.
 pub const THRESHOLD_DEFAULT: u32 = 85;
 
-/// The default mpv socket path: `mpvsocket` in the system temp dir, the name
-/// the mpv community has standardised on for `--input-ipc-server`. mpv creates
-/// a socket only when the user passes the option, so "no such file" simply
-/// means mpv is not running (or not configured).
+/// The default mpv socket name: `mpvsocket`, the name the mpv community has
+/// standardised on for `--input-ipc-server`. mpv creates a socket only when
+/// the user passes the option, so "no such file" simply means mpv is not
+/// running (or not configured).
 pub const MPV_SOCKET_DEFAULT_FILE: &str = "mpvsocket";
 
 /// VLC's Lua HTTP interface default port.
@@ -85,9 +85,8 @@ pub struct VlcConfig {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MpvConfig {
     pub enabled: bool,
-    /// The IPC socket path (`--input-ipc-server`). Windows named pipes are a
-    /// later pass; on Windows the poller currently always answers "not
-    /// running".
+    /// The IPC socket path (`--input-ipc-server`): a Unix socket on Unix and a
+    /// named pipe (`\\.\pipe\...`) on Windows.
     pub socket_path: String,
 }
 
@@ -122,12 +121,21 @@ impl Default for TrackerConfig {
     }
 }
 
-/// The default mpv socket: `mpvsocket` in the system temp dir.
+/// The default mpv endpoint: `mpvsocket` in the system temp dir on Unix, or
+/// the equivalent named pipe on Windows.
+#[cfg(not(target_os = "windows"))]
 pub fn default_socket_path() -> String {
     std::env::temp_dir()
         .join(MPV_SOCKET_DEFAULT_FILE)
         .to_string_lossy()
         .into_owned()
+}
+
+/// Windows mpv connects through a named pipe; `--input-ipc-server` takes the
+/// `\\.\pipe\...` path form there.
+#[cfg(target_os = "windows")]
+pub fn default_socket_path() -> String {
+    format!(r"\\.\pipe\{MPV_SOCKET_DEFAULT_FILE}")
 }
 
 impl TrackerConfig {
@@ -619,7 +627,7 @@ async fn poll(config: TrackerConfig, api: Arc<anilist::AniList>) -> anyhow::Resu
 }
 
 // ---------------------------------------------------------------------------
-// mpv: JSON IPC over a Unix domain socket
+// mpv: JSON IPC over a Unix socket or a Windows named pipe
 // ---------------------------------------------------------------------------
 
 /// The properties one tick asks for, in request order.
@@ -629,17 +637,54 @@ const MPV_PROPERTIES: [&str; 5] = ["media-title", "filename", "time-pos", "durat
 /// replies until all are answered or the budget runs out, close. A fresh
 /// connection per tick keeps reconnect handling trivial; a persistent
 /// `observe_property` stream is the alternative and needs its own pump.
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 async fn mpv_sample(socket_path: &str) -> anyhow::Result<Option<Sample>> {
+    let stream = connect_mpv(socket_path).await?;
+    query_mpv(stream).await
+}
+
+/// Opens a fresh connection to mpv's IPC endpoint.
+#[cfg(unix)]
+async fn connect_mpv(socket_path: &str) -> anyhow::Result<tokio::net::UnixStream> {
+    tokio::time::timeout(MPV_TIMEOUT, tokio::net::UnixStream::connect(socket_path))
+        .await
+        .map_err(|_| anyhow::anyhow!("connecting to mpv timed out"))?
+        .map_err(|error| anyhow::anyhow!("mpv socket: {error}"))
+}
+
+/// Windows mpv listens on a named pipe (`\\.\pipe\...`), opened in
+/// non-blocking mode like the Unix socket.
+#[cfg(windows)]
+async fn connect_mpv(
+    socket_path: &str,
+) -> anyhow::Result<tokio::net::windows::named_pipe::NamedPipeClient> {
+    use std::time::{Duration, Instant};
+
+    use tokio::net::windows::named_pipe::ClientOptions;
+
+    let deadline = Instant::now() + MPV_TIMEOUT;
+    loop {
+        match ClientOptions::new().open(socket_path) {
+            Ok(client) => return Ok(client),
+            Err(error) if error.raw_os_error() == Some(231) && Instant::now() < deadline => {
+                // ERROR_PIPE_BUSY: mpv has a pipe but all instances are busy.
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+            Err(error) => return Err(anyhow::anyhow!("mpv pipe: {error}")),
+        }
+    }
+}
+
+/// Sends the five property queries over `stream` and parses mpv's replies.
+#[cfg(any(unix, windows))]
+async fn query_mpv<S>(mut stream: S) -> anyhow::Result<Option<Sample>>
+where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+{
     use std::collections::HashMap;
     use std::time::Instant;
 
     use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
-
-    let stream = tokio::time::timeout(MPV_TIMEOUT, tokio::net::UnixStream::connect(socket_path))
-        .await
-        .map_err(|_| anyhow::anyhow!("connecting to mpv timed out"))?
-        .map_err(|error| anyhow::anyhow!("mpv socket: {error}"))?;
 
     let mut commands = String::new();
     for (index, property) in MPV_PROPERTIES.iter().enumerate() {
@@ -648,7 +693,6 @@ async fn mpv_sample(socket_path: &str) -> anyhow::Result<Option<Sample>> {
             index + 1
         ));
     }
-    let mut stream = stream;
     tokio::time::timeout(MPV_TIMEOUT, stream.write_all(commands.as_bytes()))
         .await
         .map_err(|_| anyhow::anyhow!("writing to mpv timed out"))?
@@ -707,7 +751,7 @@ async fn mpv_sample(socket_path: &str) -> anyhow::Result<Option<Sample>> {
 
 /// The `data` of one reply when its `error` is `"success"` and the value is a
 /// string.
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 fn answer_text(
     answers: &std::collections::HashMap<u64, serde_json::Value>,
     id: u64,
@@ -724,7 +768,7 @@ fn answer_text(
 
 /// The `data` of one reply when its `error` is `"success"` and the value is a
 /// number (finite).
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 fn answer_number(
     answers: &std::collections::HashMap<u64, serde_json::Value>,
     id: u64,
@@ -739,9 +783,8 @@ fn answer_number(
         .filter(|number| number.is_finite())
 }
 
-/// On platforms without Unix sockets (Windows named pipes are a later pass)
-/// mpv never answers.
-#[cfg(not(unix))]
+/// On platforms without named pipes or Unix sockets mpv never answers.
+#[cfg(not(any(unix, windows)))]
 async fn mpv_sample(_socket_path: &str) -> anyhow::Result<Option<Sample>> {
     Ok(None)
 }

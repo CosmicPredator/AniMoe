@@ -19,7 +19,9 @@ use crate::model::activity::UserSummary;
 use crate::model::airing::NextAiring;
 use crate::model::ids::{ActivityId, CharacterId, ListEntryId, MediaId, ReviewId, StaffId, UserId};
 use crate::model::list::{EntryMutation, MediaListCollection, MediaListEntry};
-use crate::model::media::{Media, MediaKind, MediaSeason, ReviewFull};
+use crate::model::media::{
+    Media, MediaAdvancedQuery, MediaKind, MediaSeason, MediaTag, ReviewFull,
+};
 use crate::model::notify::Notification;
 use crate::model::paging::{Page, Paged};
 use crate::model::people::{Character, CharacterSummary, Staff, StaffSummary};
@@ -52,6 +54,18 @@ pub enum UserRef {
 #[async_trait::async_trait]
 pub trait MediaOps: Send + Sync {
     async fn search(&self, query: SearchQuery, page: Page) -> Result<Paged<Vec<Media>>, ApiError>;
+    /// AniList `Page.media` with the full advanced filter argument set
+    /// (`query MediaAdvanced`). Empty/`None` filters are omitted from the
+    /// request variables, an empty text query leaves `search` out, and the
+    /// sort variable always carries an effective ordering.
+    async fn advanced_search(
+        &self,
+        query: MediaAdvancedQuery,
+        page: Page,
+    ) -> Result<Paged<Vec<Media>>, ApiError>;
+    /// The full AniList tag catalogue (`MediaTagCollection`), cached by the
+    /// caller for the advanced filter's tag selectors.
+    async fn tag_collection(&self) -> Result<Vec<MediaTag>, ApiError>;
     async fn trending(&self, kind: MediaKind, page: Page) -> Result<Paged<Vec<Media>>, ApiError>;
     async fn popular(&self, kind: MediaKind, page: Page) -> Result<Paged<Vec<Media>>, ApiError>;
     async fn seasonal(&self, query: SeasonQuery, page: Page)
@@ -117,6 +131,24 @@ pub trait PeopleOps: Send + Sync {
     async fn search_staff(
         &self,
         text: &str,
+        page: Page,
+    ) -> Result<Paged<Vec<StaffSummary>>, ApiError>;
+    /// Character search with AniList's `isBirthday` argument: a non-empty
+    /// `text` combines with the birthday filter, while an empty text leaves
+    /// `search` out so `isBirthday: true` answers everyone with a birthday
+    /// today. `birthday: false` omits `isBirthday` and keeps the plain search.
+    async fn search_characters_birthday(
+        &self,
+        text: &str,
+        birthday: bool,
+        page: Page,
+    ) -> Result<Paged<Vec<CharacterSummary>>, ApiError>;
+    /// Staff search with AniList's `isBirthday` argument, the same contract
+    /// as [`Self::search_characters_birthday`].
+    async fn search_staff_birthday(
+        &self,
+        text: &str,
+        birthday: bool,
         page: Page,
     ) -> Result<Paged<Vec<StaffSummary>>, ApiError>;
     async fn search_users(

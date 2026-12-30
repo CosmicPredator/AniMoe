@@ -221,6 +221,7 @@ impl Root {
         // The popup opens and closes itself; the root repaints its overlay
         // whenever that changes.
         cx.observe(&search, |_, _, cx| cx.notify()).detach();
+        cx.observe(&profile, |_, _, cx| cx.notify()).detach();
         let screens = Screens {
             home,
             sign_in,
@@ -382,6 +383,12 @@ impl Root {
             self.screens
                 .library
                 .update(cx, |library, cx| library.dismiss(cx));
+        }
+        // Leaving Explore discards an open advanced filter draft.
+        if matches!(self.shown, Target::Explore) && target != Target::Explore {
+            self.screens
+                .explore
+                .update(cx, |explore, cx| explore.dismiss(cx));
         }
         let view: AnyView = match target {
             Target::Home => {
@@ -731,6 +738,10 @@ impl Render for Root {
         window.set_client_corner_radii(gpui::Corners::all(radius.unwrap_or_default()));
 
         let dialog = self.dialog.then(|| deferred(self.dialog(window, cx)));
+        let about_popup = self
+            .screens
+            .profile
+            .update(cx, |profile, cx| profile.about_overlay(window, cx));
 
         let root = div()
             .id("root")
@@ -860,10 +871,15 @@ impl Render for Root {
                     .child(deferred(self.toasts.clone())),
             )
             // The global search popup floats over the whole window, the way
-            // macOS Finder/Spotlight panes do.
-            .when(self.screens.search.read(cx).is_open(), |root| {
+            // macOS Finder/Spotlight panes do. It stays in the tree through its
+            // exit animation, then the shell drops it once it has faded away.
+            .when(self.screens.search.read(cx).is_visible(), |root| {
                 root.child(deferred(self.screens.search.clone()))
             })
+            // The profile About popup floats over the whole window the same way,
+            // so it centres on the window rather than on the workspace beside
+            // the sidebar.
+            .when_some(about_popup, |root, popup| root.child(deferred(popup)))
             .children(dialog)
             .child(lingers());
         // Under client-side decorations no compositor supplies resize borders, so the

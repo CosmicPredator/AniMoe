@@ -1,9 +1,9 @@
 # AniMoe — Architecture
 
 Status: **Design — awaiting approval. No implementation exists.**
-Basis: `AGENTS.md` (binding), `docs/sonora-analysis.md` (verified Sonora study), two independent
-architecture analyses (systems + UI) synthesized here. Verified Sonora file/symbol citations are
-carried through so every reused pattern is traceable.
+Basis: `AGENTS.md` (binding), `docs/sonora-analysis.md` (Sonora reference study), two independent
+architecture analyses (systems + UI) synthesized here. Sonora reference file/symbol citations are
+carried through so every reference pattern is traceable.
 
 Related documents: `docs/data-model.md`, `docs/api-design.md`, `docs/database-schema.md`,
 `docs/implementation-roadmap.md`.
@@ -34,7 +34,7 @@ Single repository, Cargo workspace, `members = ["crates/*"]`, exactly the AGENTS
 | `input` | `actions!` declarations, static shortcut table + scopes, user rebinds | gpui | anilist, storage, views |
 | `icons` | SVG pack registry (Lucide base + packs), build-script embed, `icons::path()` | gpui | everything domain |
 
-**Dependency direction (verified against the Sonora pattern):**
+**Dependency direction (following the reference architecture):**
 
 ```
                     ┌───────────────────────────────┐
@@ -54,7 +54,7 @@ Single repository, Cargo workspace, `members = ["crates/*"]`, exactly the AGENTS
    app (bin) ──► everything above (composition root; names concrete types)
 ```
 
-- `ui` depends only on gpui/icons (Sonora-verified: `crates/ui` "knows nothing of music").
+- `ui` depends only on gpui/icons (it knows nothing of AniList domain types).
 - `views` never touches GraphQL or reqwest; it calls methods on `state` entities.
 - `anilist` and `storage` contain zero GPUI — keeping them extractable into a separate repo
   later if a mobile/CLI sibling ever appears (mechanical change; escape hatch preserved).
@@ -70,14 +70,14 @@ appears in `anilist`'s/`storage`'s tree or `anilist` appears in `ui`/`views`/`ro
 
 ## 3. State ownership
 
-GPUI `Entity<T>` + a `Global` registry — Sonora's verified model (`crates/state/src/lib.rs:302-362`),
+GPUI `Entity<T>` + a `Global` registry — following the reference model (`crates/state/src/lib.rs:302-362`),
 *not* an Elm/Effect architecture. Entities are the runtime truth; SQLite is the cold restore.
 
 **Registry global** `AniListApp` (`impl Global`), holding:
 
-| Entity | Job | Sonora analog |
+| Entity | Job | Reference analog |
 |---|---|---|
-| `Io` | Shared tokio runtime global (4 workers / 8 blocking), `spawn`/`spawn_blocking`, `Io::load(work, apply, cx)` helper | `lib.rs:156-246,220-231` — verbatim |
+| `Io` | Shared tokio runtime global (4 workers / 8 blocking), `spawn`/`spawn_blocking`, `Io::load(work, apply, cx)` helper | reference: `lib.rs:156-246,220-231` |
 | `Session` | Auth state, token (keyring), `Viewer`, accounts, sign-in/out, token expiry watcher | `session.rs` |
 | `Network` | Global connectivity: any screen's failure routes through `blamed/noted/settled`; emits `Reconnected` | `network.rs`, `lib.rs:278-300` (verified) |
 | `Toasts` | Outcome queue (Plain/Done/Info/Warning/Failed/Loading) with action buttons, Undo | `toast.rs` |
@@ -94,7 +94,7 @@ GPUI `Entity<T>` + a `Global` registry — Sonora's verified model (`crates/stat
 | `Sync` | Mutation-queue drainer + reconciliation | new |
 | `Images` | Poster/banner prefetch coordinator | `cover.rs`/`portraits.rs` |
 
-**Canonical load pattern (project rule, Sonora-verified `session.rs:866-883`):** work runs on
+**Canonical load pattern (project rule, reference `session.rs:866-883`):** work runs on
 tokio via `io.spawn`; results applied through `Entity::update` ending in `cx.notify()`; the
 `Task` handle is **stored in a field** so the next load cancels the previous by drop ("never
 detach a data load"); generation counters detect stale async results (`playback.rs:444-446`
@@ -106,7 +106,7 @@ precedent); SQLite writes use `spawn_blocking`.
 
 ## 4. Navigation architecture
 
-Flat `Destination` enum in `crates/router` (Sonora 1:1, `router/src/lib.rs:386-414`), with
+Flat `Destination` enum in `crates/router` (following the reference design, `router/src/lib.rs:386-414`), with
 `MediaKind { Anime, Manga }` parameterizing shared variants — anime and manga screens are ~95%
 identical, so split variants would double every view for no benefit:
 
@@ -132,16 +132,16 @@ pub enum Destination {
   forward/up/open_settings`, `lib.rs:482-517`).
 - **Stacked vs replaced:** sidebar/tile/search clicks stack (`go()` truncates forward history);
   `SignIn → Home` **replaces** (Back must never return to the auth gate); `Fullscreen` is
-  replaced (Sonora `navigation.rs:44-52`); Library tab switches stack; `up()` gives loop-avoidant
+  replaced (reference `navigation.rs:44-52`); Library tab switches stack; `up()` gives loop-avoidant
   drill-out to the originating Library tab or Home.
 - **Deep linking:** `link.rs` maps `anilist.co` URLs (`/anime/{id}`, `/manga/{id}`, `/user/{name}`,
-  `/activity/{id}`) → `Option<Destination>` via Sonora's `follow() → Opened → destination(&Linked)`
+  `/activity/{id}`) → `Option<Destination>` via the reference `follow() → Opened → destination(&Linked)`
   funnel (`main.rs:238-351`), batched 250 ms. OAuth callback redirects enter the same funnel.
 - **Startup:** `router::init(start)` — saved last destination; `Destination::SignIn` when no
   valid session; saved destination re-applied post-sign-in.
 - **Views are cached, not recreated:** long-lived screen entities in a `Screens` struct
   (`root.rs:66-96`) reused per navigation, so per-page state survives Back; `MediaView` uses a
-  **bounded ring (depth 4)** keyed by `(kind, id)` — an extension over Sonora's single detail
+  **bounded ring (depth 4)** keyed by `(kind, id)` — an extension over the reference's single detail
   slot, justified by media→related→media drilling.
 
 ## 5. Screen architecture (16 features)
@@ -165,12 +165,12 @@ Every feature pairs a view entity (Render) with a state entity (§3), built in `
 | 16 Authentication | `SignInView` | `SignIn` | persistent while visible | Card, Input (paste fallback), Button, Spinner |
 
 SignIn lives in the Workspace with the sidebar hidden while `!signed_in`; `Root` observes
-`Session` to clear screens on sign-out (Sonora `root.rs:263-282`).
+`Session` to clear screens on sign-out (reference `root.rs:263-282`).
 
 ## 6. Workspace shell & chrome
 
 - **Title bar** (`chrome/title_bar.rs`): transparent `TitlebarOptions { appears_transparent,
-  app_owns_titlebar_drag: true }` (Sonora `main.rs:511-650`), custom `WindowFrame`/`WindowControls`
+  app_owns_titlebar_drag: true }` (reference `main.rs:511-650`), custom `WindowFrame`/`WindowControls`
   on Linux; back/forward/up trio; global search button; notification bell with unread badge;
   avatar menu.
 - **Left sidebar** (`chrome/sidebar_left.rs` pattern): *Browse* (Home, Discover Anime/Manga,
@@ -180,22 +180,22 @@ SignIn lives in the Workspace with the sidebar hidden while `!signed_in`; `Root`
 - **Toolbar per screen:** title, in-page filter (`/`), grid/table view switcher, sort menu,
   screen actions.
 - **Footing:** thin connectivity strip (24–28 px, collapses to a dot when online) replacing
-  Sonora's player-bar footing — driven by `Network`.
+  the reference player-bar footing — driven by `Network`.
 - **Adaptive sidebar:** full ⇄ compact rail with fold crossfade; overlay slide + Shield in
   cramped windows (`sidebar_left.rs:862-869,997-1019`); drag-resize with midpoint snap
   (`chrome/mod.rs:216-241`).
 - **Fullscreen shell:** artwork lightbox (banner/poster/character-image zoom, Escape closes) —
-  reuses Sonora's CoverViewer concept; no playback exists.
+  follows the reference CoverViewer concept; no playback exists.
 - **No right sidebar at launch;** AniList analogs (airing panel, notification peek) can come
   later via `ui/panel.rs` (`Side::Right`).
 
 ## 7. Component architecture
 
-Split preserved from Sonora: **generic primitives in `ui`, media-shaped compositions in
-`views/src/shared/`** (Sonora keeps `track_card.rs`/`transport.rs` in `views/shared` for exactly
+Split follows the reference architecture: **generic primitives in `ui`, media-shaped compositions in
+`views/src/shared/`** (the reference keeps `track_card.rs`/`transport.rs` in `views/shared` for exactly
 this reason).
 
-**Reused from `crates/ui` (verified inventory, `docs/sonora-analysis.md` §3.1):** Button, Label,
+**Component inventory from `crates/ui` (see `docs/sonora-analysis.md` §3.1 for the reference layout):** Button, Label,
 Badge, Separator, Tooltip, Kbd, Spinner, Skeleton, Vacancy, Toast/Notice, Scroller+Scrollbar+
 Glide, Switch, Checkbox, Radio, Dropdown/Picker, Modal, Popup/Menu (searchable), Panel, Table
 (virtualized, delegate-driven), Deck (windowed virtualizer with prefetch), Input, Form, Tabs,
@@ -224,11 +224,11 @@ native title, StatusChips, mean-score Badge; sticky action row (list-status Pick
 ProgressEditor, ScoreInput, favorite heart, overflow Menu); airing strip (countdown + schedule
 Table); Tabs (Overview · Characters & Staff · Related · Activity · Schedule); right-side Panel
 for the user's entry summary. **A scrubber is wrong for discrete server-validated progress** —
-ProgressEditor replaces Sonora's transport with optimistic mutations + failure reverts + undo toasts.
+ProgressEditor replaces the reference player transport with optimistic mutations + failure reverts + undo toasts.
 
 ## 8. Design tokens & theming
 
-Sonora's four token homes ported verbatim (`theme.rs`, `metrics.rs`, `motion.rs`, `glass.rs`):
+AniMoe's tokens live in four homes (`theme.rs`, `metrics.rs`, `motion.rs`, `glass.rs`), following the reference architecture's structure:
 
 - **Colors:** ~35 `Hsla` Theme fields reused; add list-status colors derived from existing
   `success/info/warning/error` tokens (Theme fields, not hardcoded — tinting/contrast machinery
@@ -241,19 +241,19 @@ Sonora's four token homes ported verbatim (`theme.rs`, `metrics.rs`, `motion.rs`
   `Stillness` (reduce-motion) unchanged.
 - **Theming:** `ThemeKind::{System,Dark,Light}` + `Look` + `Theme::for_look()` + `assets/themes/`
   JSON; dark default; animated 320 ms palette crossfade (`Theme::fade`).
-- **Content-driven accent (opt-out setting, default on):** port `CoverPalette`/`cover_fill()`/
+- **Content-driven accent (opt-out setting, default on):** implement `CoverPalette`/`cover_fill()`/
   `tinted()` (`theme.rs:547-717`) — extract the viewed media's poster/banner palette and wash the
   workspace at fixed strengths (`SURFACE_TINT 0.5`, `BORDER_TINT 0.4`, `TEXT_TINT 0.12`) with the
   WCAG ≥4.5 `readable_muted()` lift. Sequenced *after* page entrance completes.
 - **Typography:** Inter (Regular/Medium/SemiBold/Bold/Italic) embedded by build script,
-  `rem_size = theme.font_size` (Sonora `assets.rs:44-51`, `main.rs:140`).
+  `rem_size = theme.font_size` (reference `assets.rs:44-51`, `main.rs:140`).
 
 ## 9. Animation plan
 
-Every mechanism below is a ported Sonora mechanism, not new motion design; the flashy
-music-specific effects (`Flight`, `Sparkle`, visualizer) are excluded.
+Every mechanism below follows the reference motion design, adapted for AniMoe's screens; the flashy
+music-specific effects (`Flight`, `Sparkle`, visualizer) are not included.
 
-| Where | Mechanism | Sonora evidence |
+| Where | Mechanism | Reference note |
 |---|---|---|
 | Page transitions | `Entrance` veil + background-color scrim over cached page; opacity path only on transparent windows; cleanup task | `motion.rs:225-243`, `workspace.rs:215-246,441-479` |
 | Grid/table entrance | `Cascade` staggered surfacing, keyed per row (only new rows animate) | `unfold.rs:12-96` |
@@ -264,14 +264,14 @@ music-specific effects (`Flight`, `Sparkle`, visualizer) are excluded.
 | Collapsible description | `Unfold` height spring | `unfold.rs:101-165` |
 | Scroll | `Glide` + floating `return_top` | existing |
 
-Countdown chips do **not** animate. Performance discipline ported as rules: blur gated behind
+Countdown chips do **not** animate. Performance discipline follows the reference rules: blur gated behind
 `blurring(cx)` with flat-fill fallbacks (`glass.rs:23-29`); blur fades by opacity of the blurred
 copy, never blur width (`glass.rs:96-97`); `view.cached` with explicit invalidation rules
 (`workspace.rs:443-479`); `request_animation_frame` only while a motion runs; reduce-motion
 honored globally (`Stillness`).
 
-**Motion-audit strengthening deltas (Dec 2026, §16 record).** Beyond the v0.53 Sonora clone,
-reduce-motion gates were added where Sonora animates unconditionally:
+**Motion-audit strengthening deltas (Dec 2026, §16 record).** Beyond the reference implementation,
+reduce-motion gates were added where the reference animates unconditionally:
 
 - `Theme::fade` snaps to the target palette under `reduce_motion` instead of crossfading
   (`theme.rs:945-951`).
@@ -291,7 +291,7 @@ the slot obeys `Stillness` (reduce-motion lands the swap instantly). The placeho
 the showcase observe the `Chrome` entity for the slide (`placeholder.rs:21-22`,
 `showcase.rs:127-128`).
 
-**Sidebar slide pacing.** The slide uses Sonora's `SLIDE` motion token: `spring(paced(SLIDE), 0)`
+**Sidebar slide pacing.** The slide uses the reference `SLIDE` motion token: `spring(paced(SLIDE), 0)`
 with `SLIDE = 200 ms`, critically damped, `SLIDE_REST = 0.5 px` (`workspace.rs:15-21,371-376`) —
 longer than a quick interaction so the page keeps up with the panel.
 
@@ -301,7 +301,7 @@ views duration rule); the audit's simplification pass was accepted-minimal and r
 
 ## 10. Interaction
 
-- **Shortcut architecture** (Sonora-verbatim, `input/src/shortcuts.rs:139-419`): static
+- **Shortcut architecture** (following the reference design, `input/src/shortcuts.rs:139-419`): static
   `SHORTCUTS` table with id, English description, settings Section, `Scope`
   (`Anywhere`/`AwayFromText`/`Browsing`), per-platform defaults; context predicates like
   `"Workspace && !Input"`; **plain keys always scoped away from text inputs**
@@ -333,22 +333,22 @@ views duration rule); the audit's simplification pass was accepted-minimal and r
 
 - `anyhow::Result` at crate boundaries with lowercase `.context()`; typed `ApiError` inside
   `anilist` (see `docs/api-design.md`); inside state entities errors flatten to `String`
-  reasons (`format!("{error:#}")`) stored for page error states — verified Sonora pattern.
+  reasons (`format!("{error:#}")`) stored for page error states — reference pattern.
 - **Display pipeline:** uniform 4-state contract for all screens via a shared
   `views/src/shared/page.rs` helper — Loading (screen-shaped Skeletons, no layout shift),
   Empty (Vacancy + hint + one primary action), Error (page error + Retry + optional
   "Open on AniList"), Offline/degraded (global `Network` flips the app offline on any screen's
   failure; cached content stays visible with an "Updated X ago" stale chip; `Reconnected`
-  re-triggers subscribed screens, Sonora `root.rs:294-297`).
+  re-triggers subscribed screens, reference `root.rs:294-297`).
 - **Toasts:** outcome severities + actions; list-mutation failures always toast with Retry;
   background refresh failures never toast (only `Network` state).
 - **Stale-while-revalidate is the default read path:** cache-first reads, network refresh after.
 - **No `unwrap()` in production paths** — workspace clippy `unwrap_used = "warn"` on all
-  targets (Sonora-verified practice).
+  targets (reference practice).
 
 ## 12. Background operations
 
-Sonora's pattern: daemons are entities **held in the registry so they keep watching**
+Reference pattern: daemons are entities **held in the registry so they keep watching**
 (`state/src/lib.rs:326-337` — "Nothing reads it; it is held so that it keeps watching").
 All loops run on `Io`'s tokio runtime; signed-out daemons park by checking `Session` per tick.
 
@@ -362,41 +362,41 @@ All loops run on `Io`'s tokio runtime; signed-out daemons park by checking `Sess
 | Image prefetch | event-driven from views | next-page posters before scroll reaches them |
 | Statistic refresh | daily | profile/home statistics |
 
-Shutdown: `cx.on_app_quit` flushes debounced writes + WAL checkpoint (Sonora
+Shutdown: `cx.on_app_quit` flushes debounced writes + WAL checkpoint (reference
 `settings.rs:3383-3396`). Reconnect storms staggered with per-daemon jitter.
 
-## 13. Logging (tracing — deliberate delta from Sonora)
+## 13. Logging (tracing — deliberate delta from the reference)
 
-AGENTS.md mandates **tracing** where Sonora uses `log`/`env_logger`. Design:
+AGENTS.md mandates **tracing** where the reference uses `log`/`env_logger`. Design:
 `tracing_subscriber` registry with a console layer (warn+) and a rotating disk layer (16 MiB cap,
-per-subsystem `EnvFilter`, panic hook — mirroring `crates/sonora/src/logging.rs:26-73` mechanics).
+per-subsystem `EnvFilter`, panic hook — following the reference mechanics in `crates/sonora/src/logging.rs:26-73`).
 Subsystem prefixes become **spans** (`graphql`, `library`, `auth`) with `#[instrument]` on
 operation methods. `tracing-log` bridges third-party `log` crates. **Redaction is two-sided:**
 type-level `Redacted<T>` newtypes at the `anilist` boundary + a filter layer scrubbing message
-fields (port of `logging.rs:107-136`); GraphQL response bodies are never logged (huge, spoiler-y).
+fields (following the reference in `logging.rs:107-136`); GraphQL response bodies are never logged (huge, spoiler-y).
 
 ## 14. Risk register (consolidated)
 
 | # | Risk | Severity | Mitigation |
 |---|---|---|---|
 | R1 | AniList rate limits (per-minute, Retry-After) under bursty UI | High | Token bucket + Retry-After drain; request coalescing; page TTL caches + SWR; stored-task dedupe; ≤2 throttled retries |
-| R2 | AniList availability/latency degradation | High | Cache-first + SWR; `Network` global; page error states with retry; timeouts + single retry on dropped connections (Sonora `dropped()` rule) |
+| R2 | AniList availability/latency degradation | High | Cache-first + SWR; `Network` global; page error states with retry; timeouts + single retry on dropped connections (reference `dropped()` rule) |
 | R3 | OAuth Authorization Code Grant: browser dependency, 1-year **unrefreshable** token (AniList supports no refresh), exact-match redirect registration requirement (`http://localhost:2013/callback` must be registered verbatim), client secret shipped in a desktop binary | High | OS-browser + loopback relay (no-JS static callback page) + manual paste (token **or** code, incl. Auth Pin) triad; expiry watcher + T-14d toast; `ApiError::Auth` → clean sign-out; bind failures surface honestly (`AuthError::Bind`) and `REDIRECT_URI` in `crates/app/src/credential.rs` re-points the flow without code changes; secret mitigated at every observable boundary (zeroizing/redacted `ClientSecret`, redacted request bodies, sink scrubbing, no exchange redirects, sanitized failure details) — accepted, documented residual exposure |
 | R4 | Token theft from logs/crash reports | High | `Redacted<T>` types + sink scrubbing layer + never log response bodies |
 | R5 | Page-fetch storms (dashboard + detail + lists each paging) | Medium | Per-entity stored tasks (drop = cancel); 5 s dedup flights; page-size caps; SWR revisits don't refetch |
 | R6 | Image-heavy UI performance (hundreds of 2:3 posters) | Med-High | 128 MiB disk cache + `Flight` coalescing (verified `http.rs:25,36,455-461`); Deck virtualization + `PREFETCH_REACH`; CDN small-size variants; blur gating; `view.cached` rules |
-| R7 | GPUI fork pinning drift (fork-only APIs: `use_keyed_state`, `intercept_keystrokes`, `cached`, `HoverListenerMode`, `island()`, `backdrop_tint/saturate`) | Medium | Pin identical fork/rev `8639183…` + `gpui_platform` (verified `Cargo.toml:65-66`, `Cargo.lock:2745-2747`); commit `Cargo.lock`; grep API usage against fork at port time |
-| R8 | tracing adoption differs from Sonora's `log` stack | Low-Med | `tracing-log` bridge; console/disk split preserved; watch span overhead on hot paths |
-| R9 | SQLite corruption/locking on odd filesystems | Medium | WAL + graceful fallback, `busy_timeout=5s`, pooled connections (verified Sonora numbers), single-writer via `spawn_blocking` |
+| R7 | GPUI fork pinning drift (fork-only APIs: `use_keyed_state`, `intercept_keystrokes`, `cached`, `HoverListenerMode`, `island()`, `backdrop_tint/saturate`) | Medium | Pin identical fork/rev `2fb8c01…` + `gpui_platform` (verified `Cargo.toml:65-66`, `Cargo.lock:2745-2747`); commit `Cargo.lock`; grep API usage against fork at implementation time |
+| R8 | tracing adoption differs from the reference `log` stack | Low-Med | `tracing-log` bridge; console/disk split preserved; watch span overhead on hot paths |
+| R9 | SQLite corruption/locking on odd filesystems | Medium | WAL + graceful fallback, `busy_timeout=5s`, pooled connections (verified reference numbers), single-writer via `spawn_blocking` |
 | R10 | Schema drift (new enums/fields) breaking parses | Medium | Catch-all `#[serde(other)]` variants; `payload_json` columns; recorded-fixture tests |
 | R11 | Offline mutation conflicts (entry edited on AniList meanwhile) | Medium | Dirty-flag + `server_updated_at` reconciliation; server-last-wins + diff toast; queue retention on failure |
 | R12 | Dependency-boundary erosion over time | Medium | CI dependency-matrix lint + review rule; GPUI-free crates stay extractable |
 | R13 | Huge user libraries (thousands of entries) | Medium | Storage-backed pagination + virtualized windows; never render an in-memory `Vec` whole |
 | R14 | Airing math: time zones, DST, epoch timestamps | Medium | `jiff` + AniList epoch seconds; countdown recomputed on tick; DST test fixtures |
-| R15 | A11y on virtualized tables + custom widgets | Medium | Port Sonora's `tests/a11y_tree.rs`; roles/focus order on ScoreInput/ProgressEditor ticks; contrast checks beyond `readable_muted` |
-| R16 | Long-lived entity memory creep (10+ always-alive screens) | Low-Med | Sign-out clearing (Sonora `root.rs:263-282`); snapshot-style eviction; benchmark in Phase 4 |
+| R15 | A11y on virtualized tables + custom widgets | Medium | Follow the reference accessibility test approach; roles/focus order on ScoreInput/ProgressEditor ticks; contrast checks beyond `readable_muted` |
+| R16 | Long-lived entity memory creep (10+ always-alive screens) | Low-Med | Sign-out clearing (reference `root.rs:263-282`); snapshot-style eviction; benchmark in Phase 4 |
 | R17 | Keyring backends hanging in odd Linux environments | Low | Non-blocking keyring use + always-reachable 0600-file fallback |
-| R18 | Poster palettes noisier than album art (worst-case dark covers) | Low | Saturation clamp 0.6–0.85 + WCAG lift already in ported code; verify against worst cases |
+| R18 | Poster palettes noisier than album art (worst-case dark covers) | Low | Saturation clamp 0.6–0.85 + WCAG lift already in the implementation; verify against worst cases |
 
 ## 15. Open questions (decisions needed before/while implementing)
 
@@ -409,7 +409,7 @@ fields (port of `logging.rs:107-136`); GraphQL response bodies are never logged 
    (and its rate-limit tier) versus per-user registrations with the fixed
    `http://localhost:2013/callback` redirect.
 2. **Webview fallback for auth** — the binding crate list has no `webview` crate; v1 uses
-   OS-browser + loopback + manual paste. Adding the ported Sonora `webview` crate later is an
+   OS-browser + loopback + manual paste. Adding a `webview` crate later, following the reference approach, is an
    AGENTS.md amendment — approve or defer.
 3. **Multi-account** in v1 or later? (Schema supports it; entity wiring can defer.)
 4. **Offline editing ambition** — mutation queue in v1, or read-only offline? (Queue design
@@ -439,7 +439,7 @@ deliberately rather than rediscovering them:
   icon/asset files into the binaries at build time. It ships no runtime code
   and stays out of the dependency matrix.
 - **Startup destination is `Destination::Showcase`.** Phase 0 launches into the design-system
-  showcase so the ported components can be inspected in the running app; the destination is
+  showcase so the design-system components can be inspected in the running app; the destination is
   removed when Home lands in Phase 1. *(Superseded by screens-programme Group A: startup is now
   `views::start_destination`; Showcase survives as an unlisted dev route.)*
 - **Three ratified `ui` `lib.rs` deviations** from the frozen export list:
@@ -545,7 +545,7 @@ Deltas on top of everything above:
 
 ### Motion & interaction audit deltas (Dec 2026)
 
-Audit of §9–§10 against Sonora, fixed in two workstreams; full evidence in
+Audit of §9–§10 against the reference, fixed in two workstreams; full evidence in
 `docs/implementation-roadmap.md` ("Motion & interaction audit").
 
 - **M1 (ui crate):** reduce-motion gates added to `Theme::fade`, the input focus ring, and

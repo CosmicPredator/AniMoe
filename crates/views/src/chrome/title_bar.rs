@@ -757,7 +757,12 @@ impl Render for TitleBar {
         #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         let controls = matches!(window.window_decorations(), Decorations::Client { .. })
             && !window.is_fullscreen();
-        #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+        // Windows always draws the app's own title bar (the native one is
+        // hidden through `TitlebarOptions::appears_transparent`), so its
+        // custom caption controls stand in for the system ones.
+        #[cfg(target_os = "windows")]
+        let controls = !window.is_fullscreen();
+        #[cfg(not(any(target_os = "linux", target_os = "freebsd", target_os = "windows")))]
         let controls = false;
 
         div()
@@ -771,10 +776,6 @@ impl Render for TitleBar {
             .flex_none()
             .when_some(radius, |this, radius| this.rounded_t(radius))
             .bg(theme.sidebar)
-            // The height is a border box, so a bar that drops its border centres its controls
-            // one pixel lower than one that keeps it.
-            .border_b_1()
-            .border_color(theme.title_bar_border)
             .window_control_area(gpui::WindowControlArea::Drag)
             .on_mouse_down(
                 MouseButton::Left,
@@ -839,12 +840,20 @@ impl Render for TitleBar {
             })
             // The window controls close the bar on the right, in the desktop's
             // minimize, maximize-or-restore, close order. `leading` is false for
-            // that order; Sonora's default Linux layout puts them on the right
+            // that order; the default Linux layout puts them on the right
             // the same way, with `leading` reserved for a left-hand placement.
             // They stand outside the gate branch, so the sign-in gate keeps its
             // only way to close, minimize or maximize the window.
             .when(controls, |this| {
-                this.child(div().flex_none().pr_2().child(WindowControls::new(false)))
+                this.child(
+                    div()
+                        .flex()
+                        .flex_none()
+                        .h_full()
+                        .items_center()
+                        .pr_2()
+                        .child(WindowControls::new(false)),
+                )
             })
     }
 }

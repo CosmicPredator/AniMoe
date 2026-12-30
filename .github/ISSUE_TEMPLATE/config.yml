@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: AniMoe releases
+    url: https://github.com/CosmicPredator/AniMoe/releases
+    about: Download the latest Windows, macOS and Linux builds.
+  - name: AniList API documentation
+    url: https://docs.anilist.co
+    about: Reference for AniList API behaviour and data.

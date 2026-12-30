@@ -1,7 +1,7 @@
 //! Phase 0 headless screenshot harness (design-system plan §5.3).
 //!
 //! Builds the whole shell — `views::Root` with its title bar, sidebar and the showcase
-//! page — inside `gpui::HeadlessAppContext` backed by the wgpu headless renderer, renders
+//! page — inside `HeadlessAppContext` backed by the wgpu headless renderer, renders
 //! it at 1280×800, and saves dark and light frames as PNGs under `/tmp/opencode/` (never
 //! into the repository). Assertions per the plan: the frame dimensions, a real luminance
 //! difference between the dark and the light frame, and a non-trivial file size for each.
@@ -17,10 +17,13 @@
 //! - The bundled Inter TTFs are registered from `assets/fonts/` so the frames show the
 //!   same faces the app does (plan risk R4/R14).
 
+mod support;
+
 use std::borrow::Cow;
 use std::fs;
 use std::path::Path;
 use std::sync::Arc;
+use support::HeadlessAppContext;
 
 use gpui::{AppContext as _, WindowHandle};
 use image::RgbaImage;
@@ -218,7 +221,7 @@ fn showcase_sections_below_the_fold_render() {
 
 /// A headless context with the real platform text system, the icon assets and the wgpu
 /// headless renderer, failing LOUDLY when the adapter is unavailable (§5.3 note b).
-fn context() -> gpui::HeadlessAppContext {
+fn context() -> HeadlessAppContext {
     match gpui_platform::current_headless_renderer() {
         Ok(Some(_)) => {}
         Ok(None) => panic!(
@@ -232,7 +235,7 @@ fn context() -> gpui::HeadlessAppContext {
     }
 
     let text_system = gpui_platform::current_platform(true).text_system();
-    gpui::HeadlessAppContext::with_platform(text_system, Arc::new(icons::Assets), || {
+    HeadlessAppContext::with_platform(text_system, Arc::new(icons::Assets), || {
         gpui_platform::current_headless_renderer()
     })
 }
@@ -241,7 +244,7 @@ fn context() -> gpui::HeadlessAppContext {
 /// showcase route, and the window scale normalised to 1×. The fixture rides along
 /// and must be kept alive by the caller.
 fn open_shell(
-    cx: &mut gpui::HeadlessAppContext,
+    cx: &mut HeadlessAppContext,
     height: f32,
 ) -> (WindowHandle<views::Root>, state::testkit::Fixture) {
     let fonts = bundled_fonts();
@@ -277,7 +280,7 @@ fn open_shell(
 
 /// Advances the scheduler and forces one more draw, so the captured scene includes
 /// deferred overlays (toasts) and any effects flushed after the last mutation.
-fn settle(cx: &mut gpui::HeadlessAppContext, handle: WindowHandle<views::Root>) {
+fn settle(cx: &mut HeadlessAppContext, handle: WindowHandle<views::Root>) {
     cx.run_until_parked();
     cx.update(|app| {
         app.update_window(handle.into(), |_, window, _| window.refresh())
@@ -346,7 +349,7 @@ fn sign_in_to_dev_fixture(cx: &mut gpui::App) -> state::testkit::Fixture {
 }
 
 /// Waits for the session's async restore to settle on the signed-in state.
-fn wait_signed_in(cx: &mut gpui::HeadlessAppContext) {
+fn wait_signed_in(cx: &mut HeadlessAppContext) {
     until(cx, "the session to sign in", |app| {
         matches!(
             state::Session::global(app).read(app).state(),
@@ -357,11 +360,7 @@ fn wait_signed_in(cx: &mut gpui::HeadlessAppContext) {
 
 /// Polls the scheduler and the wall clock until `pred` holds, failing
 /// loudly on a 5 s timeout (plan risk R4).
-fn until(
-    cx: &mut gpui::HeadlessAppContext,
-    what: &str,
-    mut pred: impl FnMut(&mut gpui::App) -> bool,
-) {
+fn until(cx: &mut HeadlessAppContext, what: &str, mut pred: impl FnMut(&mut gpui::App) -> bool) {
     let budget = std::time::Instant::now() + std::time::Duration::from_secs(5);
     loop {
         cx.run_until_parked();

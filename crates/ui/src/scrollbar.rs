@@ -389,7 +389,8 @@ impl Scrollbar {
     /// is carried along by it rather than stopping it. Reduce-motion rule: a wheel step lands
     /// where it is, the way a touchpad's does.
     pub fn heard(&mut self, event: &ScrollEvent, window: &mut Window, cx: &App) {
-        let delta = event.delta.pixel_delta(window.line_height()).y;
+        let viewport = self.scroll.bounds().size;
+        let delta = event.delta.pixel_delta(window.line_height(), viewport).y;
         let carried = event.delta.precise() && self.snapping && self.glide.gliding();
         let landing = match event.delta.precise() {
             true => {

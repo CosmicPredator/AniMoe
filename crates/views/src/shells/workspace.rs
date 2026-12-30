@@ -15,8 +15,8 @@ use crate::shells::{TrackerChip, shell_context};
 /// How close a sliding sidebar has to come to its width to count as landed.
 const SLIDE_REST: f32 = 0.5;
 
-/// How long a sidebar takes to slide out and back at the default animation speed. Sonora's
-/// `SLIDE` motion token: longer than a quick interaction, so the page keeps up with the panel
+/// How long a sidebar takes to slide out and back at the default animation speed. The
+/// reference `SLIDE` motion token: longer than a quick interaction, so the page keeps up with the panel
 /// instead of snapping out from under it.
 const SLIDE: Duration = Duration::from_millis(200);
 
@@ -328,6 +328,14 @@ impl Render for Workspace {
                             // sidebar's edge as it comes and goes, and into the window's
                             // bottom corners under client-side decorations.
                             .bg(theme.background)
+                            // A hairline separates the page sheet from the title bar and the
+                            // sidebar beside it; the left edge only exists while the sidebar shows.
+                            .border_t_1()
+                            .when(
+                                shown > Pixels::ZERO || overlay_width > Pixels::ZERO,
+                                |this| this.border_l_1(),
+                            )
+                            .border_color(theme.border)
                             .rounded_tl(Chrome::sheet_corners(cx).top_left)
                             .rounded_tr(Chrome::sheet_corners(cx).top_right)
                             .when_some(radius, |this, radius| {
@@ -406,7 +414,7 @@ fn slid(sidebar: AnyElement, shown: Pixels, breadth: Pixels) -> AnyElement {
         .into_any_element()
 }
 
-/// The spring the sidebar slides out and back on: paced to Sonora's `SLIDE` span by the
+/// The spring the sidebar slides out and back on: paced to the reference `SLIDE` span by the
 /// listener's animation speed, without overshoot.
 fn slide() -> SpringConfig {
     ui::spring(ui::paced(SLIDE).as_secs_f32(), 0.)

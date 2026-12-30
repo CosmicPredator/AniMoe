@@ -22,6 +22,13 @@ const BAR_SATURATION: f32 = 1.8;
 /// blurs. Over the page's background it composites to exactly that ground,
 /// so the header and the sheet read as one surface at rest.
 const PAGE_BAR_FILL: f32 = 0.86;
+/// How much of the popover colour a large floating pane keeps over what it
+/// blurs, and how hard it blurs and saturates the page under it. Richer than
+/// a menu's glass so a Spotlight-like panel stays legible over busy artwork
+/// while the page still glows through.
+const PANE_FILL: f32 = 0.78;
+const PANE_BLUR: Pixels = px(24.);
+const PANE_SATURATION: f32 = 1.6;
 
 /// Whether a surface that only frosts for the look of it should frost at all. A backdrop blur
 /// is the priciest thing the renderer does per frame, so the setting turns those off and each
@@ -37,6 +44,16 @@ pub fn popover_fill(cx: &App) -> Hsla {
     let theme = cx.theme();
     match blurring(cx) {
         true => theme.popover.opacity(POPOVER_FILL),
+        false => theme.popover,
+    }
+}
+
+/// The fill shared by large frosted panes. With blur disabled it becomes
+/// opaque, since there is no wash behind the text to preserve its contrast.
+pub fn pane_fill(cx: &App) -> Hsla {
+    let theme = cx.theme();
+    match blurring(cx) {
+        true => theme.popover.opacity(PANE_FILL),
         false => theme.popover,
     }
 }
@@ -128,6 +145,25 @@ pub trait Glass: Styled + Sized {
                 .rounded(radius)
                 .frost()
                 .fading(id),
+        )
+    }
+
+    /// Lays a wide, saturated blur under the element's later children, rounded by `radius` and
+    /// fading at `level` from 0 to 1. A surface that scales or fades as a paint filter frosts
+    /// this way, since the renderer drops a backdrop inside a filtered layer. Pair it with
+    /// [`pane_fill`] and ask [`blurring`] first; the element must be relative.
+    fn pane_frost_under(self, radius: Pixels, level: f32) -> Self
+    where
+        Self: ParentElement,
+    {
+        self.child(
+            div()
+                .absolute()
+                .inset_0()
+                .rounded(radius)
+                .backdrop_blur(PANE_BLUR)
+                .backdrop_saturate(PANE_SATURATION)
+                .opacity(level.clamp(0., 1.)),
         )
     }
 }

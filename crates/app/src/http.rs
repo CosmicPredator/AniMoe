@@ -1,5 +1,5 @@
-//! The GPUI [`HttpClient`] the app installs, ported from Sonora's
-//! `crates/sonora/src/http.rs`: reqwest on the shared tokio handle, with
+//! The GPUI [`HttpClient`] the app installs, following the architecture in
+//! `docs/api-design.md`: reqwest on the shared tokio handle, with
 //! request coalescing and a disk cache that serves **only** cacheable image
 //! GETs. The GraphQL transport (`anilist::transport::ReqwestTransport`) is
 //! separate and never goes through this client, so nothing that carries

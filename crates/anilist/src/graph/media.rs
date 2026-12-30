@@ -528,6 +528,14 @@ pub(crate) struct WireMediaResponse {
     pub media: Option<WireMedia>,
 }
 
+/// `query MediaTagCollection` response: the full tag catalogue.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct WireMediaTagCollection {
+    #[serde(rename = "MediaTagCollection", default)]
+    pub tags: Option<Vec<WireTag>>,
+}
+
 /// `Media(id:) { nextAiringEpisode { ... } }` response.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]

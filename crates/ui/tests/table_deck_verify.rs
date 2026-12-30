@@ -1,8 +1,8 @@
-//! V1 verification: behaviour of the ported table (W1) and deck, exercised from
+//! V1 verification: behaviour of the table (W1) and deck, exercised from
 //! outside the crate through its public surface only.
 //!
-//! Covers: keyboard selection semantics (the strips removed Sonora's "playing
-//! row" fallback from `caret()`, so a pick is the only walk origin), sortable
+//! Covers: keyboard selection semantics (there is no playing-row fallback in
+//! `caret()`, so a pick is the only walk origin), sortable
 //! header → `TableEvent::SortChanged` + `delegate.sorting()`, viewport
 //! windowing of built cells via a counting `TableSource`, deck draw windowing,
 //! and the pure `Deck::tops` / `Deck::at` helpers.
@@ -86,20 +86,15 @@ fn seen(top: Pixels, height: Pixels) -> Viewport {
 
 /// Table entity, its cell-count sink, and the window context, as returned by
 /// `open_table`.
-type Hosted<'a> = (
+type Hosted = (
     Entity<TableState<Counted>>,
     Rc<RefCell<Vec<usize>>>,
-    &'a mut VisualTestContext,
+    VisualTestContext,
 );
 
 /// Hosts a `Counted` table in a headless window (the test platform maximises
 /// to 1920x1080) with the given viewport.
-fn open_table(
-    cx: &mut TestAppContext,
-    rows: usize,
-    pickable: bool,
-    viewport: Viewport,
-) -> Hosted<'_> {
+fn open_table(cx: &mut TestAppContext, rows: usize, pickable: bool, viewport: Viewport) -> Hosted {
     cx.update(|cx| cx.set_global(Theme::dark()));
     let built = Rc::new(RefCell::new(Vec::new()));
     let source = Counted {
@@ -128,38 +123,38 @@ fn press(view: &Entity<TableState<Counted>>, cx: &mut VisualTestContext, action:
 
 #[gpui::test]
 async fn keyboard_walk_follows_the_picked_row_only(cx: &mut TestAppContext) {
-    let (view, _built, cx) = open_table(cx, 10, true, seen(px(0.), px(4000.)));
+    let (view, _built, mut cx) = open_table(cx, 10, true, seen(px(0.), px(4000.)));
 
     // Nothing picked: the first step lands on the first row.
-    press(&view, cx, &TableSelectNext);
-    view.read_with(cx, |t, _| assert_eq!(t.delegate().selected(), Some(0)));
+    press(&view, &mut cx, &TableSelectNext);
+    view.read_with(&cx, |t, _| assert_eq!(t.delegate().selected(), Some(0)));
 
     // Stepping down then up moves one displayed row at a time.
-    press(&view, cx, &TableSelectNext);
-    view.read_with(cx, |t, _| assert_eq!(t.delegate().selected(), Some(1)));
-    press(&view, cx, &TableSelectPrevious);
-    view.read_with(cx, |t, _| assert_eq!(t.delegate().selected(), Some(0)));
+    press(&view, &mut cx, &TableSelectNext);
+    view.read_with(&cx, |t, _| assert_eq!(t.delegate().selected(), Some(1)));
+    press(&view, &mut cx, &TableSelectPrevious);
+    view.read_with(&cx, |t, _| assert_eq!(t.delegate().selected(), Some(0)));
     // Walking below the head clamps at the first row.
-    press(&view, cx, &TableSelectPrevious);
-    view.read_with(cx, |t, _| assert_eq!(t.delegate().selected(), Some(0)));
+    press(&view, &mut cx, &TableSelectPrevious);
+    view.read_with(&cx, |t, _| assert_eq!(t.delegate().selected(), Some(0)));
 
     // Ends jump to the last and the first row.
-    press(&view, cx, &SelectLast);
-    view.read_with(cx, |t, _| assert_eq!(t.delegate().selected(), Some(9)));
-    press(&view, cx, &SelectFirst);
-    view.read_with(cx, |t, _| assert_eq!(t.delegate().selected(), Some(0)));
+    press(&view, &mut cx, &SelectLast);
+    view.read_with(&cx, |t, _| assert_eq!(t.delegate().selected(), Some(9)));
+    press(&view, &mut cx, &SelectFirst);
+    view.read_with(&cx, |t, _| assert_eq!(t.delegate().selected(), Some(0)));
 
     // The viewport holds the whole list, so a page is every row: down lands
     // on the end, up returns to the head.
-    press(&view, cx, &PageDown);
-    view.read_with(cx, |t, _| assert_eq!(t.delegate().selected(), Some(9)));
-    press(&view, cx, &PageUp);
-    view.read_with(cx, |t, _| assert_eq!(t.delegate().selected(), Some(0)));
+    press(&view, &mut cx, &PageDown);
+    view.read_with(&cx, |t, _| assert_eq!(t.delegate().selected(), Some(9)));
+    press(&view, &mut cx, &PageUp);
+    view.read_with(&cx, |t, _| assert_eq!(t.delegate().selected(), Some(0)));
 
     // With nothing picked, walking backwards starts from the end of the list.
-    // This is where Sonora's stripped "playing row" fallback used to answer.
-    press(&view, cx, &Deselect);
-    view.read_with(cx, |t, _| {
+    // This is where the removed playing-row fallback used to answer.
+    press(&view, &mut cx, &Deselect);
+    view.read_with(&cx, |t, _| {
         assert!(
             t.delegate().selected().is_none(),
             "deselect cleared the pick"
@@ -169,16 +164,16 @@ async fn keyboard_walk_follows_the_picked_row_only(cx: &mut TestAppContext) {
             "deselect cleared the marks"
         );
     });
-    press(&view, cx, &TableSelectPrevious);
-    view.read_with(cx, |t, _| assert_eq!(t.delegate().selected(), Some(9)));
+    press(&view, &mut cx, &TableSelectPrevious);
+    view.read_with(&cx, |t, _| assert_eq!(t.delegate().selected(), Some(9)));
 }
 
 #[gpui::test]
 async fn select_all_marks_every_shown_row(cx: &mut TestAppContext) {
-    let (view, _built, cx) = open_table(cx, 10, true, seen(px(0.), px(400.)));
+    let (view, _built, mut cx) = open_table(cx, 10, true, seen(px(0.), px(400.)));
 
-    press(&view, cx, &SelectAllRows);
-    view.read_with(cx, |t, _| {
+    press(&view, &mut cx, &SelectAllRows);
+    view.read_with(&cx, |t, _| {
         assert_eq!(
             t.delegate().picked(),
             (0..10).collect::<Vec<_>>(),
@@ -190,17 +185,17 @@ async fn select_all_marks_every_shown_row(cx: &mut TestAppContext) {
 
 #[gpui::test]
 async fn a_source_that_refuses_selection_keeps_walks_single(cx: &mut TestAppContext) {
-    let (view, _built, cx) = open_table(cx, 10, false, seen(px(0.), px(400.)));
+    let (view, _built, mut cx) = open_table(cx, 10, false, seen(px(0.), px(400.)));
 
     // SelectAllRows refuses: pick_every answers false, so nothing is marked.
-    press(&view, cx, &SelectAllRows);
-    view.read_with(cx, |t, _| {
+    press(&view, &mut cx, &SelectAllRows);
+    view.read_with(&cx, |t, _| {
         assert!(t.delegate().picked().is_empty(), "refused select-all")
     });
 
     // A walk still lands on the stepped-to row alone.
-    press(&view, cx, &TableSelectNext);
-    view.read_with(cx, |t, _| {
+    press(&view, &mut cx, &TableSelectNext);
+    view.read_with(&cx, |t, _| {
         assert_eq!(t.delegate().selected(), Some(0));
         assert_eq!(t.delegate().picked(), vec![0], "one row at a time");
     });
@@ -208,7 +203,7 @@ async fn a_source_that_refuses_selection_keeps_walks_single(cx: &mut TestAppCont
 
 #[gpui::test]
 async fn a_keyboard_walk_on_an_empty_table_does_nothing(cx: &mut TestAppContext) {
-    let (view, _built, cx) = open_table(cx, 0, true, seen(px(0.), px(400.)));
+    let (view, _built, mut cx) = open_table(cx, 0, true, seen(px(0.), px(400.)));
 
     for action in [
         &TableSelectNext as &dyn Action,
@@ -219,9 +214,9 @@ async fn a_keyboard_walk_on_an_empty_table_does_nothing(cx: &mut TestAppContext)
         &SelectLast,
         &SelectAllRows,
     ] {
-        press(&view, cx, action);
+        press(&view, &mut cx, action);
     }
-    view.read_with(cx, |t, _| {
+    view.read_with(&cx, |t, _| {
         assert!(t.delegate().selected().is_none(), "nothing to pick");
         assert!(t.delegate().picked().is_empty());
     });
@@ -229,11 +224,11 @@ async fn a_keyboard_walk_on_an_empty_table_does_nothing(cx: &mut TestAppContext)
 
 #[gpui::test]
 async fn shift_span_selection_marks_the_display_range(cx: &mut TestAppContext) {
-    let (view, _built, cx) = open_table(cx, 10, true, seen(px(0.), px(400.)));
+    let (view, _built, mut cx) = open_table(cx, 10, true, seen(px(0.), px(400.)));
 
     // The public delegate surface keeps press + shift-press semantics.
-    view.update(cx, |t, _cx| t.delegate_mut().select_span(2, 5));
-    view.read_with(cx, |t, _| {
+    view.update(&mut cx, |t, _cx| t.delegate_mut().select_span(2, 5));
+    view.read_with(&cx, |t, _| {
         assert_eq!(t.delegate().picked(), vec![2, 3, 4, 5]);
         assert_eq!(
             t.delegate().selected(),
@@ -285,9 +280,9 @@ async fn a_sortable_header_emits_sort_changed_and_sorts(cx: &mut TestAppContext)
         pickable: true,
         built,
     };
-    let (host, cx) = cx.add_window_view(move |_, cx| TableHost::new(source, cx));
+    let (host, mut cx) = cx.add_window_view(move |_, cx| TableHost::new(source, cx));
 
-    let head = host.update_in(cx, |_, _window, cx| cx.theme().metrics.header);
+    let head = host.update_in(&mut cx, |_, _window, cx| cx.theme().metrics.header);
     // The columns split the delegate's 800px evenly: "title" covers x [0, 400),
     // "note" covers [400, 800). The head band stands at y [0, header).
     let title = point(px(200.), head / 2.);
@@ -312,7 +307,7 @@ async fn a_sortable_header_emits_sort_changed_and_sorts(cx: &mut TestAppContext)
 
     // First press sorts ascending (the column spec's `first`) and emits once.
     cx.simulate_click(title, Modifiers::default());
-    let (sort_now, fired, themed) = probe(cx);
+    let (sort_now, fired, themed) = probe(&mut cx);
     assert!(themed, "the table drew under the dark theme global");
     assert_eq!(
         sort_now,
@@ -323,21 +318,21 @@ async fn a_sortable_header_emits_sort_changed_and_sorts(cx: &mut TestAppContext)
 
     // A second press flips the direction, a third drops the sort.
     cx.simulate_click(title, Modifiers::default());
-    let (sort_now, _fired, _) = probe(cx);
+    let (sort_now, _fired, _) = probe(&mut cx);
     assert_eq!(sort_now.map(|(_, order)| order), Some(Sort::Descending));
     cx.simulate_click(title, Modifiers::default());
-    let (sort_now, fired, _) = probe(cx);
+    let (sort_now, fired, _) = probe(&mut cx);
     assert_eq!(sort_now, None, "three cycles clear the sort");
     assert_eq!(fired, 3, "each press fired exactly once");
 
     // The unsortable column never sorts and never fires the event.
     cx.simulate_click(note, Modifiers::default());
-    let (sort_now, fired, _) = probe(cx);
+    let (sort_now, fired, _) = probe(&mut cx);
     assert_eq!(sort_now, None, "the plain column stays off");
     assert_eq!(fired, 3, "no SortChanged from the plain column");
 
     // The header offers exactly the sortable axis to the view's sort menu.
-    let axes = host.update_in(cx, |h, _window, cx| {
+    let axes = host.update_in(&mut cx, |h, _window, cx| {
         h.inner.update(cx, |t, cx| t.delegate().sortables(cx))
     });
     let keys: Vec<&str> = axes.iter().map(|axis| axis.key).collect();
@@ -347,7 +342,7 @@ async fn a_sortable_header_emits_sort_changed_and_sorts(cx: &mut TestAppContext)
 
 #[gpui::test]
 async fn only_rows_inside_the_viewport_are_built(cx: &mut TestAppContext) {
-    let (view, built, cx) = open_table(cx, 5000, true, seen(px(0.), px(400.)));
+    let (view, built, mut cx) = open_table(cx, 5000, true, seen(px(0.), px(400.)));
 
     // Frame one, at the top: a window of a few rows plus a small overscan is
     // built — never the 4990 rows below it. Two columns per row build cells.
@@ -368,7 +363,7 @@ async fn only_rows_inside_the_viewport_are_built(cx: &mut TestAppContext) {
 
     // Move the viewport down 10000px: the old rows drop out, later ones arrive.
     built.borrow_mut().clear();
-    view.update(cx, |t, cx| {
+    view.update(&mut cx, |t, cx| {
         t.set_viewport(seen(px(10000.), px(400.)));
         cx.notify();
     });
@@ -412,7 +407,7 @@ async fn the_deck_builds_only_intersecting_rows(cx: &mut TestAppContext) {
     let drawn = Rc::new(RefCell::new(Vec::new()));
     let counts = drawn.clone();
     cx.update(|cx| cx.set_global(Theme::dark()));
-    let (host, cx) = cx.add_window_view(move |_, _| DeckHost { drawn: counts });
+    let (host, mut cx) = cx.add_window_view(move |_, _| DeckHost { drawn: counts });
 
     // The window is 1920x1080. Rows are 200px with a 16px gap: tops land at
     // 0, 216, 432, 648, 864, 1080, … so rows 0..=4 intersect the mask and row
@@ -436,7 +431,7 @@ async fn the_deck_builds_only_intersecting_rows(cx: &mut TestAppContext) {
     // the reach band, never escaping it.
     for _ in 0..4 {
         drawn.borrow_mut().clear();
-        host.update(cx, |_, cx| cx.notify());
+        host.update(&mut cx, |_, cx| cx.notify());
         cx.run_until_parked();
         let frame = drawn.borrow().clone();
         assert!(

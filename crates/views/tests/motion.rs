@@ -15,11 +15,14 @@
 //! - PNGs land under `/tmp/opencode/` like the sibling harnesses; assertions are
 //!   luminance/region diffs, never pixel-exact baselines.
 
+mod support;
+
 use std::borrow::Cow;
 use std::fs;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use support::HeadlessAppContext;
 
 use gpui::{App, AppContext as _, WindowHandle};
 use image::RgbaImage;
@@ -450,7 +453,7 @@ fn focus_fallback_holds_the_shell_after_navigation() {
 /// Opens the signed-in shell at `start` with motion ON by default (the sibling
 /// harnesses freeze it; motion tests must not).
 fn open_shell(
-    cx: &mut gpui::HeadlessAppContext,
+    cx: &mut HeadlessAppContext,
     start: router::Destination,
     reduce: bool,
 ) -> (WindowHandle<views::Root>, state::testkit::Fixture) {
@@ -458,7 +461,7 @@ fn open_shell(
 }
 
 fn open_sized(
-    cx: &mut gpui::HeadlessAppContext,
+    cx: &mut HeadlessAppContext,
     start: router::Destination,
     width: f32,
     height: f32,
@@ -507,7 +510,7 @@ fn open_sized(
 }
 
 /// Advances the scheduler and forces one more draw (sibling-harness pattern).
-fn settle(cx: &mut gpui::HeadlessAppContext, handle: WindowHandle<views::Root>) {
+fn settle(cx: &mut HeadlessAppContext, handle: WindowHandle<views::Root>) {
     cx.run_until_parked();
     cx.update(|app| {
         app.update_window(handle.into(), |_, window, _| window.refresh())
@@ -518,7 +521,7 @@ fn settle(cx: &mut gpui::HeadlessAppContext, handle: WindowHandle<views::Root>) 
 
 /// Real-time pumping: the motion clocks are wall-clock `Instant`s, so frames are
 /// advanced by sleeping between drains and forced draws (audit brief §CONTEXT FACTS).
-fn pump(cx: &mut gpui::HeadlessAppContext, handle: WindowHandle<views::Root>, ms: u64) {
+fn pump(cx: &mut HeadlessAppContext, handle: WindowHandle<views::Root>, ms: u64) {
     let end = Instant::now() + Duration::from_millis(ms);
     loop {
         cx.run_until_parked();
@@ -537,7 +540,7 @@ fn pump(cx: &mut gpui::HeadlessAppContext, handle: WindowHandle<views::Root>, ms
 /// Advance real time, then take exactly one forced draw of the window: a deterministic
 /// motion frame at a known wall-clock offset from the last draw.
 fn single_frame(
-    cx: &mut gpui::HeadlessAppContext,
+    cx: &mut HeadlessAppContext,
     handle: WindowHandle<views::Root>,
     ms: u64,
     name: &str,
@@ -555,7 +558,7 @@ fn single_frame(
 /// Real-time pumping with scheduler-clock nudges: for motion timed on the fake clock
 /// but progressing on wall-clock deltas (the theme fade), the scheduler clock must be
 /// advanced explicitly while real time passes alongside it.
-fn pump_real(cx: &mut gpui::HeadlessAppContext, handle: WindowHandle<views::Root>, ms: u64) {
+fn pump_real(cx: &mut HeadlessAppContext, handle: WindowHandle<views::Root>, ms: u64) {
     let end = Instant::now() + Duration::from_millis(ms);
     while Instant::now() < end {
         cx.advance_clock(Duration::from_millis(25));
@@ -569,7 +572,7 @@ fn pump_real(cx: &mut gpui::HeadlessAppContext, handle: WindowHandle<views::Root
     cx.run_until_parked();
 }
 
-fn toggle_sidebar(cx: &mut gpui::HeadlessAppContext, handle: WindowHandle<views::Root>) {
+fn toggle_sidebar(cx: &mut HeadlessAppContext, handle: WindowHandle<views::Root>) {
     cx.update_window(handle.into(), |_, window, cx| {
         window.dispatch_action(Box::new(input::ToggleSidebar), cx)
     })
@@ -579,7 +582,7 @@ fn toggle_sidebar(cx: &mut gpui::HeadlessAppContext, handle: WindowHandle<views:
 
 /// Resizes the headless window and tells it its bounds changed (the test platform
 /// fires no resize callback of its own), then forces a redraw of the new viewport.
-fn resize(cx: &mut gpui::HeadlessAppContext, handle: WindowHandle<views::Root>, w: f32, h: f32) {
+fn resize(cx: &mut HeadlessAppContext, handle: WindowHandle<views::Root>, w: f32, h: f32) {
     cx.update_window(handle.into(), |_, window, cx| {
         window.resize(gpui::size(gpui::px(w), gpui::px(h)));
         window.bounds_changed(cx);
@@ -589,10 +592,7 @@ fn resize(cx: &mut gpui::HeadlessAppContext, handle: WindowHandle<views::Root>, 
 }
 
 /// Whether the window holds a focus, and whether the `FocusFallback` global is set.
-fn focus_state(
-    cx: &mut gpui::HeadlessAppContext,
-    handle: WindowHandle<views::Root>,
-) -> (bool, bool) {
+fn focus_state(cx: &mut HeadlessAppContext, handle: WindowHandle<views::Root>) -> (bool, bool) {
     cx.update(|app| {
         let focused = app
             .update_window(handle.into(), |_, window, cx| window.focused(cx).is_some())
@@ -602,12 +602,12 @@ fn focus_state(
 }
 
 /// The theme's current window background (the fade's headline colour).
-fn background(cx: &mut gpui::HeadlessAppContext) -> gpui::Hsla {
+fn background(cx: &mut HeadlessAppContext) -> gpui::Hsla {
     cx.update(|app: &mut App| app.global::<ui::Theme>().background)
 }
 
 fn capture(
-    cx: &mut gpui::HeadlessAppContext,
+    cx: &mut HeadlessAppContext,
     handle: WindowHandle<views::Root>,
     name: &str,
 ) -> RgbaImage {
@@ -619,7 +619,7 @@ fn capture(
     frame
 }
 
-fn context() -> gpui::HeadlessAppContext {
+fn context() -> HeadlessAppContext {
     match gpui_platform::current_headless_renderer() {
         Ok(Some(_)) => {}
         Ok(None) => panic!(
@@ -632,7 +632,7 @@ fn context() -> gpui::HeadlessAppContext {
         ),
     }
     let text_system = gpui_platform::current_platform(true).text_system();
-    gpui::HeadlessAppContext::with_platform(text_system, Arc::new(icons::Assets), || {
+    HeadlessAppContext::with_platform(text_system, Arc::new(icons::Assets), || {
         gpui_platform::current_headless_renderer()
     })
 }
@@ -746,7 +746,7 @@ fn assert_close(a: &RgbaImage, b: &RgbaImage, what: &str) {
     );
 }
 
-fn until(cx: &mut gpui::HeadlessAppContext, what: &str, mut pred: impl FnMut(&mut App) -> bool) {
+fn until(cx: &mut HeadlessAppContext, what: &str, mut pred: impl FnMut(&mut App) -> bool) {
     let budget = Instant::now() + Duration::from_secs(5);
     loop {
         cx.run_until_parked();

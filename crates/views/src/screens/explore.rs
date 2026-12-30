@@ -16,13 +16,17 @@
 use gpui::accesskit::Role;
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, Context, ElementId, Entity, FocusHandle, Focusable, FontWeight, IntoElement,
-    Pixels, Render, ScrollHandle, SharedString, Window, div, relative,
+    AnyElement, App, ClickEvent, Context, ElementId, Entity, FocusHandle, Focusable, FontWeight,
+    Global, IntoElement, Pixels, Render, ScrollHandle, SharedString, Window, div, relative,
 };
 use router::{Destination, MediaKind, navigate};
-use state::{ExploreKind, ExploreSearch, ExploreShelf, Media, SearchState, Shelf, ShelfState};
+use state::{
+    ExploreKind, ExploreSearch, ExploreShelf, FuzzyDateInt, Media, MediaSearchFilters, SearchState,
+    Shelf, ShelfState,
+};
 use ui::{
-    ActiveTheme as _, Button, Input, LEADING, Label, Scrollbar, Scroller, TabBar, Text, Vacancy,
+    ActiveTheme as _, Button, Checkbox, DatePicker, Input, LEADING, Label, Modal, ModalFocus,
+    Popovers, Scrollbar, Scroller, TabBar, Text, Vacancy,
 };
 
 use crate::chrome::Chrome;
@@ -30,6 +34,8 @@ use crate::screens::home::{cover_of, eyebrow_of, router_kind, section_frame};
 use crate::screens::library::state_kind;
 use crate::screens::search::people;
 use crate::shared::media_card::MediaCard;
+
+use super::explore_filter;
 
 /// How many cards a shelf lays out, the home shelf's count.
 const SHELF_SHOWN: usize = 10;
@@ -52,8 +58,24 @@ pub struct ExploreView {
     /// The two kinds' shelves, each kind's four in `Shelf::ALL` order.
     shelves: [[Entity<ExploreShelf>; 4]; 2],
     bar: Entity<Scrollbar>,
+    /// The popover group shared by the filter dialog's pickers and date
+    /// pickers, so one open menu closes the others.
+    popovers: Popovers,
+    /// The filter the open advanced filter dialog edits. It reaches the
+    /// search store only on Apply.
+    filter_draft: Option<MediaSearchFilters>,
+    filter_focus: ModalFocus,
+    /// The four air-date pickers, in
+    /// `[start from, start to, end from, end to]` order, kept in step with
+    /// the draft's FuzzyDateInt bounds.
+    dates: [Entity<DatePicker>; 4],
     focus: FocusHandle,
 }
+
+/// The crate's one Explore screen, reachable through [`ExploreView::global`].
+struct Registered(Entity<ExploreView>);
+
+impl Global for Registered {}
 
 impl Focusable for ExploreView {
     fn focus_handle(&self, _: &App) -> FocusHandle {
@@ -81,7 +103,6 @@ impl ExploreView {
                 .name("Search")
                 .icon(icons::path(SEARCH_ICON))
                 .clearable()
-                .compact()
         });
         if !initial_query.is_empty() {
             input.update(cx, |input, cx| input.set_text(initial_query, cx));
@@ -113,12 +134,157 @@ impl ExploreView {
         let chrome = Chrome::entity(cx);
         cx.observe(&chrome, |_, _, cx| cx.notify()).detach();
 
+        let popovers = Popovers::default();
+        let date_keys = [
+            "explore-filter-start-from",
+            "explore-filter-start-to",
+            "explore-filter-end-from",
+            "explore-filter-end-to",
+        ];
+        let dates = date_keys.map(|key| {
+            let popovers = popovers.clone();
+            cx.new(|_| DatePicker::new(key, popovers, None))
+        });
+        // Picking a date in any of the four pickers writes its FuzzyDateInt
+        // straight into the open draft; the sync below keeps the pickers in
+        // step when the draft changes another way (Clear all, reopening).
+        for (index, picker) in dates.iter().enumerate() {
+            cx.observe(picker, move |this, picker, cx| {
+                let value = explore_filter::date_to_int(picker.read(cx).value());
+                let already = this
+                    .filter_draft
+                    .as_ref()
+                    .is_some_and(|draft| date_field(draft, index) == value);
+                if !already {
+                    this.edit_filter(move |draft| set_date_field(draft, index, value), cx);
+                }
+            })
+            .detach();
+        }
+
+        cx.set_global(Registered(cx.entity()));
         Self {
             search,
             input,
             shelves,
             bar,
+            popovers,
+            filter_draft: None,
+            filter_focus: ModalFocus::new(cx),
+            dates,
             focus: cx.focus_handle(),
+        }
+    }
+
+    /// The Explore screen of the running app.
+    pub fn global(cx: &App) -> Entity<Self> {
+        cx.global::<Registered>().0.clone()
+    }
+
+    // ------------------------------------------------------------ filtering
+
+    /// Opens the advanced filter dialog over a draft of the store's filters.
+    /// The live tag catalogue is asked for lazily here (cached thereafter);
+    /// nothing reaches the search store until Apply.
+    pub fn open_filter(&mut self, cx: &mut Context<Self>) {
+        if self.filter_draft.is_none() {
+            self.filter_draft = Some(self.search.read(cx).filters().clone());
+            self.sync_filter_dates(cx);
+        }
+        self.search.update(cx, |store, cx| store.ensure_tags(cx));
+        cx.notify();
+    }
+
+    /// The advanced filter dialog while its draft is open, built from the
+    /// draft, the tag collection and the screen's date pickers.
+    fn filter_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<Modal> {
+        let draft = self.filter_draft.clone()?;
+        self.filter_focus.enter(window, cx);
+        let (tags, tags_loading, tags_failed) = {
+            let store = self.search.read(cx);
+            (
+                store.tag_collection().to_vec(),
+                store.tags_loading(),
+                store.tags_failed(),
+            )
+        };
+        Some(explore_filter::dialog(
+            &draft,
+            &tags,
+            tags_loading,
+            tags_failed,
+            &self.dates,
+            self.filter_focus.handle(),
+            &self.popovers,
+            cx,
+        ))
+    }
+
+    /// Applies `change` to the filter draft, syncs the date pickers and
+    /// redraws the dialog.
+    pub fn edit_filter(
+        &mut self,
+        change: impl Fn(&mut MediaSearchFilters),
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(draft) = self.filter_draft.as_mut() {
+            change(draft);
+        }
+        self.sync_filter_dates(cx);
+        cx.notify();
+    }
+
+    /// Keeps the four date pickers showing the draft's FuzzyDateInt bounds.
+    fn sync_filter_dates(&mut self, cx: &mut Context<Self>) {
+        let Some(draft) = self.filter_draft.as_ref() else {
+            return;
+        };
+        let wanted = [
+            draft.start_date_greater,
+            draft.start_date_lesser,
+            draft.end_date_greater,
+            draft.end_date_lesser,
+        ];
+        for (index, value) in wanted.into_iter().enumerate() {
+            let current = explore_filter::date_to_int(self.dates[index].read(cx).value());
+            if current != value {
+                let date = explore_filter::int_to_date(value);
+                self.dates[index].update(cx, |picker, cx| picker.set_value(date, cx));
+            }
+        }
+    }
+
+    /// Discards the filter draft, handing the focus back after the frame: for
+    /// Cancel, Escape and the backdrop.
+    pub fn close_filter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.filter_draft.take().is_some() {
+            self.popovers.close();
+            self.filter_focus.leave(window, cx);
+            cx.notify();
+        }
+    }
+
+    /// Commits the filter draft to the search store, which reloads the active
+    /// media category from page 1 (or returns to its shelves when the query is
+    /// empty and no filters remain), then closes the dialog.
+    pub fn apply_filter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(draft) = self.filter_draft.take() else {
+            return;
+        };
+        self.popovers.close();
+        self.search
+            .update(cx, |store, cx| store.set_filters(draft, cx));
+        self.filter_focus.leave(window, cx);
+        cx.notify();
+    }
+
+    /// Discards an open filter draft and any popover when navigation leaves
+    /// the page, without moving focus: the dialog never reopens on return.
+    pub fn dismiss(&mut self, cx: &mut Context<Self>) {
+        self.popovers.close();
+        if self.filter_draft.take().is_some() {
+            self.filter_focus.clear();
+            cx.notify();
         }
     }
 
@@ -153,11 +319,13 @@ impl ExploreView {
     }
 
     /// Fetches the active media kind's shelves when the page is browsing
-    /// (query empty and the category is Anime or Manga). People categories and
-    /// live queries leave the shelves alone.
+    /// (the store is not searching: an empty query with no active media
+    /// filters for Anime/Manga, or the people prompt). People categories,
+    /// live queries, active filters and birthday-only results leave the
+    /// shelves alone.
     fn ensure_browsing(&self, cx: &mut Context<Self>) {
         let kind = self.search.read(cx).kind();
-        if !self.search.read(cx).query().is_empty() {
+        if self.search.read(cx).is_searching() {
             return;
         }
         let Some(media_kind) = kind.media_kind() else {
@@ -174,9 +342,10 @@ impl ExploreView {
     /// The page header, in the library's typography: the display title alone
     /// on its row, then the category tabs and the compact search field on the
     /// row below.
-    fn header(&self, cx: &App) -> AnyElement {
+    fn header(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = *cx.theme();
         let chosen = self.search.read(cx).kind();
+        let birthday = self.search.read(cx).is_birthday();
         let search = self.search.clone();
         let shelves = self.shelves.clone();
         let switch = TabBar::segmented(
@@ -193,7 +362,7 @@ impl ExploreView {
                     if router::trail(cx).read(cx).current() != destination {
                         navigate(destination, cx);
                     }
-                    if search.read(cx).query().is_empty() {
+                    if !search.read(cx).is_searching() {
                         for shelf in &shelves[kind_index(media_kind)] {
                             shelf.update(cx, |shelf, cx| shelf.ensure(cx));
                         }
@@ -201,7 +370,16 @@ impl ExploreView {
                 }
             },
         )
-        .name("Explore category");
+        .name("Explore category")
+        // Match the search field's standard height (36 px): the small segment
+        // buttons plus symmetric padding and the border.
+        .p(theme.metrics.pad / 2.);
+        let filter_control = explore_filter::control(
+            &self.search,
+            cx.listener(|this, _: &ClickEvent, _, cx| this.open_filter(cx)),
+            cx,
+        );
+        let search_entity = self.search.clone();
         div()
             .flex()
             .flex_col()
@@ -227,6 +405,31 @@ impl ExploreView {
                     .min_w_0()
                     .gap(theme.metrics.pad * 2.)
                     .child(div().flex().flex_none().child(switch))
+                    // The controls ride the row's right edge; the flexible
+                    // gap absorbs the room the switcher leaves, and the
+                    // search field stays rightmost.
+                    .child(div().flex_1())
+                    .when(
+                        matches!(chosen, ExploreKind::Characters | ExploreKind::Staff),
+                        |row| {
+                            row.child(
+                                div().flex().flex_none().child(
+                                    Checkbox::new("explore-birthday", birthday)
+                                        .label("Birthday today")
+                                        .name("Birthday today")
+                                        .on_click(move |_, _, cx| {
+                                            search_entity.update(cx, |store, cx| {
+                                                let next = !store.is_birthday();
+                                                store.set_birthday(next, cx);
+                                            });
+                                        }),
+                                ),
+                            )
+                        },
+                    )
+                    .when(chosen.media_kind().is_some(), |row| {
+                        row.child(div().flex().flex_none().child(filter_control))
+                    })
                     .child(
                         div()
                             .flex()
@@ -281,11 +484,41 @@ impl ExploreView {
                 stack(vec![grid, failed], cx)
             }
             SearchState::Ready if active_empty(store, kind) => {
-                Vacancy::new(format!("No {} for '{query}'.", kind_noun(kind)))
+                let filters_active = store.active_filter_count() > 0;
+                let birthday = store.is_birthday();
+                let noun = kind_noun(kind);
+                let title: SharedString = match (query.is_empty(), kind) {
+                    (true, ExploreKind::Anime | ExploreKind::Manga) if filters_active => {
+                        format!("No {noun} match these filters.").into()
+                    }
+                    (true, ExploreKind::Characters | ExploreKind::Staff) if birthday => {
+                        format!("No {noun} with a birthday today.").into()
+                    }
+                    (false, ExploreKind::Characters | ExploreKind::Staff) if birthday => {
+                        format!("No {noun} for '{query}' with a birthday today.").into()
+                    }
+                    (false, ExploreKind::Anime | ExploreKind::Manga) if filters_active => {
+                        format!("No {noun} for '{query}' with these filters.").into()
+                    }
+                    (true, _) => format!("No {noun} found.").into(),
+                    (false, _) => format!("No {noun} for '{query}'.").into(),
+                };
+                let mut vacancy = Vacancy::new(title)
                     .compact()
                     .icon(icons::path(SEARCH_ICON))
-                    .spoken("explore-search-empty")
-                    .into_any_element()
+                    .spoken("explore-search-empty");
+                if query.is_empty() && filters_active && kind.media_kind().is_some() {
+                    let search = self.search.clone();
+                    vacancy = vacancy.action(
+                        Button::new("explore-search-clear-filters")
+                            .secondary()
+                            .label("Clear filters")
+                            .on_click(move |_, _, cx| {
+                                search.update(cx, |store, cx| store.clear_filters(cx));
+                            }),
+                    );
+                }
+                vacancy.into_any_element()
             }
             SearchState::Ready => {
                 let mut parts = vec![active_grid(store, kind, poster, cx)];
@@ -366,13 +599,16 @@ impl Render for ExploreView {
         let theme = *cx.theme();
         let pad = theme.metrics.inset;
         let content_w = (Chrome::page(window, cx) - pad * 2.).max(theme.metrics.poster * 2.);
-        let kind = self.search.read(cx).kind();
-        let query = self.search.read(cx).query().to_owned();
-        let body = if query.is_empty() {
-            self.browsing(kind, cx)
-        } else {
-            self.search_results(&query, kind, cx)
+        let (kind, query, searching) = {
+            let store = self.search.read(cx);
+            (store.kind(), store.query().to_owned(), store.is_searching())
         };
+        let body = if searching {
+            self.search_results(&query, kind, cx)
+        } else {
+            self.browsing(kind, cx)
+        };
+        let filter = self.filter_dialog(window, cx);
 
         div()
             .id("explore-screen")
@@ -407,7 +643,35 @@ impl Render for ExploreView {
                         ),
                     ),
             )
+            .children(filter)
             .into_any_element()
+    }
+}
+
+// ---------------------------------------------------------------------------
+// The filter draft's date helpers
+// ---------------------------------------------------------------------------
+
+/// One of the draft's four FuzzyDateInt bounds by picker index:
+/// `[start greater, start lesser, end greater, end lesser]`.
+fn date_field(draft: &MediaSearchFilters, index: usize) -> Option<FuzzyDateInt> {
+    match index {
+        0 => draft.start_date_greater,
+        1 => draft.start_date_lesser,
+        2 => draft.end_date_greater,
+        3 => draft.end_date_lesser,
+        _ => None,
+    }
+}
+
+/// Writes one of the draft's four FuzzyDateInt bounds by picker index.
+fn set_date_field(draft: &mut MediaSearchFilters, index: usize, value: Option<FuzzyDateInt>) {
+    match index {
+        0 => draft.start_date_greater = value,
+        1 => draft.start_date_lesser = value,
+        2 => draft.end_date_greater = value,
+        3 => draft.end_date_lesser = value,
+        _ => {}
     }
 }
 

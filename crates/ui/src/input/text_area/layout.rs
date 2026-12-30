@@ -15,7 +15,7 @@ use crate::input::{CARET, CARET_LINES};
 use crate::theme::ActiveTheme as _;
 
 /// One paragraph of the text: the run of it between two line breaks, shaped as wrapped rows.
-#[derive(Clone, Default)]
+#[derive(Default)]
 struct Paragraph {
     /// Where the paragraph starts in the text, in bytes.
     start: usize,
@@ -28,7 +28,7 @@ fn rows_of(paragraph: &Paragraph) -> usize {
 }
 
 /// The text laid out paragraph by paragraph, each row `line_height` tall.
-#[derive(Clone, Default)]
+#[derive(Default)]
 pub(super) struct Lines {
     pub(super) line_height: Pixels,
     paragraphs: Vec<Paragraph>,

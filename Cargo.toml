@@ -5,15 +5,15 @@ members = ["crates/*"]
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-# GPL-3.0-or-later keeps the licence compatible with Sonora, whose design
-# system and architectural patterns this project is based on.
+# GPL-3.0-or-later keeps the licence compatible with the GPL-3.0-or-later
+# reference project, Sonora.
 license = "GPL-3.0-or-later"
 publish = false
 
 [workspace.dependencies]
 # GPUI: the sonorahq fork at the one revision Sonora pins. Move gpui and gpui_platform together.
-gpui = { git = "https://github.com/sonorahq/gpui", rev = "863918372b0be02a0034968acaaf3ae2c1238dd0" }
-gpui_platform = { git = "https://github.com/sonorahq/gpui", rev = "863918372b0be02a0034968acaaf3ae2c1238dd0", features = [
+gpui = { git = "https://github.com/sonorahq/gpui", rev = "2fb8c01ae0ab4b361ccb38728fe56141eb2a66ea" }
+gpui_platform = { git = "https://github.com/sonorahq/gpui", rev = "2fb8c01ae0ab4b361ccb38728fe56141eb2a66ea", features = [
     "font-kit",
     "wayland",
     "x11",
@@ -45,6 +45,7 @@ keyring = { version = "3.6.3", default-features = false, features = [
     "crypto-rust",
 ] }
 log = "0.4"
+notify-rust = "4.19"
 open = "5.4"
 reqwest = { version = "0.13.5", default-features = false, features = [
     "rustls-no-provider",

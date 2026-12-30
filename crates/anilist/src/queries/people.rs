@@ -19,10 +19,10 @@ pub(crate) const CHARACTER_SEARCH: &str = "fragment CharacterSummary on Characte
   favourites
   siteUrl
 }
-query CharacterSearch($search: String!, $page: Int!, $perPage: Int!) {
+query CharacterSearch($search: String, $isBirthday: Boolean, $page: Int!, $perPage: Int!) {
   Page(page: $page, perPage: $perPage) {
     pageInfo { total perPage currentPage lastPage hasNextPage }
-    characters(search: $search, sort: [SEARCH_MATCH]) {
+    characters(search: $search, isBirthday: $isBirthday, sort: [SEARCH_MATCH]) {
       ...CharacterSummary
     }
   }
@@ -37,10 +37,10 @@ pub(crate) const STAFF_SEARCH: &str = "fragment StaffSummary on Staff {
   favourites
   siteUrl
 }
-query StaffSearch($search: String!, $page: Int!, $perPage: Int!) {
+query StaffSearch($search: String, $isBirthday: Boolean, $page: Int!, $perPage: Int!) {
   Page(page: $page, perPage: $perPage) {
     pageInfo { total perPage currentPage lastPage hasNextPage }
-    staff(search: $search, sort: [SEARCH_MATCH]) {
+    staff(search: $search, isBirthday: $isBirthday, sort: [SEARCH_MATCH]) {
       ...StaffSummary
     }
   }
@@ -190,10 +190,38 @@ query Staff($id: Int!) {
   }
 }";
 
+/// Character, staff and user search variables. `search` and `isBirthday`
+/// are omitted when unset: plain searches carry `search` (even empty, as
+/// before), birthday-only searches omit `search` so `isBirthday: true`
+/// answers today's birthdays across the whole catalogue.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct PeopleSearchVariables {
-    pub search: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub search: Option<String>,
+    #[serde(rename = "isBirthday", skip_serializing_if = "Option::is_none")]
+    pub is_birthday: Option<bool>,
     pub page: i32,
     pub per_page: i32,
+}
+
+impl PeopleSearchVariables {
+    pub(crate) fn plain(text: &str, page: crate::model::paging::Page) -> Self {
+        Self {
+            search: Some(text.to_owned()),
+            is_birthday: None,
+            page: page.page as i32,
+            per_page: page.per_page as i32,
+        }
+    }
+
+    pub(crate) fn birthday(text: &str, birthday: bool, page: crate::model::paging::Page) -> Self {
+        let text = text.trim();
+        Self {
+            search: (!text.is_empty()).then(|| text.to_owned()),
+            is_birthday: birthday.then_some(true),
+            page: page.page as i32,
+            per_page: page.per_page as i32,
+        }
+    }
 }

@@ -55,7 +55,10 @@ pub(crate) fn library_menu(
         MenuItem::new("library-menu-copy-link", "Copy Link")
             .icon("icons/copy.svg")
             .on_click(move |_, _, cx| {
-                cx.write_to_clipboard(ClipboardItem::new_string(link.clone()));
+                cx.write_clipboard(
+                    gpui::ClipboardKind::Standard,
+                    ClipboardItem::new_string(link.clone()),
+                );
                 toasts.update(cx, |stack, cx| {
                     stack.push(
                         ToastRequest::new("Link copied")

@@ -8,7 +8,7 @@
 //!   `http://localhost:2013/callback` ([`REDIRECT_URI`]) by default.
 //! - The authorization code arrives in the redirect **query string** — no
 //!   JS, no fragment relay. The loopback listener answers the browser with
-//!   a static "You can close this tab." page.
+//!   a static success page whose logo is embedded as a data URI.
 //! - The code is exchanged at [`TOKEN_URL`] through a direct [`Transport`]
 //!   POST with a JSON body (`grant_type`, `client_id`, `client_secret`,
 //!   `redirect_uri`, `code`) — deliberately outside the GraphQL pipeline, so
@@ -223,7 +223,7 @@ pub struct AuthBegin {
 
 impl AuthBegin {
     /// For loopback: serves the callback route until one redirect arrives,
-    /// answers "You can close this tab.", and returns the code — which is in
+    /// answers the sign-in success page, and returns the code — which is in
     /// the QUERY STRING; no JS is involved.
     /// For pin mode (no relay): the UI must use `AuthFlow::parse_pasted`.
     pub async fn wait(self) -> Result<AuthorizationCode, AuthError> {
@@ -628,7 +628,7 @@ fn callback_code(pairs: &[(String, String)], expected_state: &str) -> Result<Str
     Ok(code)
 }
 
-const CALLBACK_PAGE: &str = "<!doctype html><html><head><meta charset=\"utf-8\"><title>AniList sign-in</title></head><body><p>You can close this tab.</p></body></html>";
+const CALLBACK_PAGE: &str = include_str!("auth_success.html");
 
 const ERROR_PAGE: &str = "<!doctype html><html><head><meta charset=\"utf-8\"><title>AniList sign-in</title></head><body><p>Sign-in failed. You can close this tab and try again.</p></body></html>";
 

@@ -26,7 +26,7 @@ docs update. No phase claims completion without verification.
    at rev `8639183…` (fork-only APIs are load-bearing: `use_keyed_state`, `intercept_keystrokes`,
    `cached`, `HoverListenerMode`, `island()`, `backdrop_tint/saturate`). Pin the identical fork
    rev + `gpui_platform` in the workspace; commit `Cargo.lock`.
-3. **Design-system port survey** — walk each ported `crates/ui` component and grep its GPUI API
+3. **Design-system component survey** — walk each `crates/ui` component and grep its GPUI API
    usage against the fork (fork-only APIs get flagged for early verification).
 4. **Decisions needed from the human architect** — the open-questions list in
    `docs/architecture.md` §15; items 1–4 (client id, webview, multi-account, offline ambition)
@@ -34,7 +34,7 @@ docs update. No phase claims completion without verification.
 
 ---
 
-## Phase 0 — Scaffold + design system port
+## Phase 0 — Scaffold + design system
 
 **Status: COMPLETED.** Verified evidence (workspace gate): `cargo check --workspace
 --all-targets`, `cargo clippy --workspace --all-targets` and `cargo fmt --all -- --check` all
@@ -51,7 +51,7 @@ headless verification harnesses are the sanctioned instrument. The startup-into-
 behaviour described above was superseded by Group A — the app now opens on the session-driven
 start destination.)
 
-**Scope:** workspace manifest with pinned GPUI fork rev; port `ui` (minus music widgets:
+**Scope:** workspace manifest with pinned GPUI fork rev; build `ui` (minus music widgets:
 scrubber, visualizer, waves, level meter, response graph, flight, qr, otp), `icons`, `i18n`,
 `input` (empty shortcut table), `router` (Destination enum + Navigation history), `app`
 bootstrap; Workspace shell + sidebar + title bar; theme/metrics/motion/glass tokens; dark/light
@@ -334,8 +334,8 @@ a 24 h soak run).
 ## Phase 8 — Settings + polish
 
 **Scope:** all `SettingsPage` tabs (appearance incl. transparency/wallpaper, accounts, keybinds
-with rebind UI + dedupe, storage/cache management, about); i18n completion; a11y audit (port
-Sonora's `tests/a11y_tree.rs`, extend for ScoreInput/ProgressEditor); animation review under
+with rebind UI + dedupe, storage/cache management, about); i18n completion; a11y audit (adapt the
+reference accessibility test approach for ScoreInput/ProgressEditor); animation review under
 `Stillness`; appearance-settings × dark/light matrix test; `snapped()`/`tucked()` verification
 for overlay badges.
 
@@ -379,7 +379,7 @@ mode renders final states without springs.
 
 ## Motion & interaction audit (Dec 2026)
 
-Sonora-referenced audit of §9–§10 of `docs/architecture.md`, fixed in two workstreams (M1: `ui`,
+Audit of §9–§10 of `docs/architecture.md` against the reference, fixed in two workstreams (M1: `ui`,
 M2: `views`) and verified by a new headless frame harness (`crates/views/tests/motion.rs`).
 
 ### Area verdicts (audit of 10 areas)
@@ -388,7 +388,7 @@ M2: `views`) and verified by a new headless frame harness (`crates/views/tests/m
 |---|---|---|
 | Page transition / `Entrance` veil + scrim | faithful (cleanup leak on session flip = drift) | fixed (M2), frames verified |
 | Sidebar slide / fold / cramped overlay | drifted (short spring; `.ml(overlay_width)`-only layout pushed the page) | fixed (M2), frames verified |
-| Theme crossfade (`Theme::fade`) | drifted (no reduce-motion gate; Sonora clones unconditionally) | fixed (M1), frames verified |
+| Theme crossfade (`Theme::fade`) | drifted (no reduce-motion gate; the reference animates unconditionally) | fixed (M1), frames verified |
 | Hover / press feedback (`Glow`, `Pressing`) | faithful; modal close showed a hover it shouldn't | fixed (M1 hoverless); live feel manual |
 | Modals & dialog focus (`Linger`, `Rising`) | drifted (bare focus handle, no restore protocol) | fixed (M1 `ModalFocus` in `root.rs`) |
 | Toast stack | minor drift | accepted-minimal: Linger-only; `STAY`/`STAY_FAILED` (4 s/8 s, `toasts.rs:13-14`) are dwell policy, exempt from the views duration rule; simplification deferred |
@@ -411,7 +411,7 @@ M2: `views`) and verified by a new headless frame harness (`crates/views/tests/m
 10. Media-card always-present 1 px selection border — **landed** (M2).
 11. Overlay-slide geometry: `place` mapping `left(-overlay_width).right_0()` + wrapper
     `ml(overlay_width)` + sidebar panel offset — **landed** (M2, `workspace.rs:214-243`).
-12. Slide spring `paced(200 ms)` (Sonora `SLIDE` token, `SLIDE_REST` 0.5 px) — **landed** (M2,
+12. Slide spring `paced(200 ms)` (reference `SLIDE` token, `SLIDE_REST` 0.5 px) — **landed** (M2,
     `workspace.rs:16-21,371-376`).
 13. Sidebar `return_top` — **landed** (M2, `sidebar_left.rs:481`).
 14. Session-flip transition reset (gate flip cancels an in-flight entrance) — **landed** (M2,
@@ -427,7 +427,7 @@ M2: `views`) and verified by a new headless frame harness (`crates/views/tests/m
 20. OS reduce-motion live flip + window-activation re-probe (audit P2 item 13) — **landed**
     (post-verification remediation, `root.rs` `observe_window_activation`: when the window becomes
     active under `Stillness::System`, `ui::motion::apply` re-probes the platform preference;
-    Sonora root.rs:377-397 pattern). The live OS-flip check itself remains manual.
+    following the reference root.rs pattern). The live OS-flip check itself remains manual.
 
 ### Gate (Dec 2026, verifier run)
 

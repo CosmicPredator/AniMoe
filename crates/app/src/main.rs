@@ -1,7 +1,12 @@
+// A desktop GUI app should never open a console window when launched from
+// Explorer on Windows.
+#![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
+
 mod assets;
 mod credential;
 mod http;
 mod logging;
+mod notifications;
 mod tray;
 
 use std::collections::BTreeMap;
@@ -74,7 +79,7 @@ fn main() -> anyhow::Result<()> {
     logging::init(&data_dir)?;
 
     // Must happen before any reqwest::Client is built. `ring` is the
-    // deliberate provider choice (Sonora parity) even while rustls marks it
+    // deliberate provider choice (matching the reference stack) even while rustls marks it
     // deprecated for missing post-quantum support.
     #[allow(deprecated)]
     let _ = rustls::crypto::ring::default_provider().install_default();
@@ -133,6 +138,7 @@ fn main() -> anyhow::Result<()> {
         apply(Stillness::System, Pace::Base, cx);
         Theme::init(Look::default(), &ThemeOverrides::default(), cx);
 
+        let notification_dir = data_dir.clone();
         state::init(
             cx,
             state::StateDeps {
@@ -144,6 +150,7 @@ fn main() -> anyhow::Result<()> {
                 data_dir,
             },
         );
+        notifications::install(&notification_dir, cx);
 
         // The gate leads a signed-out session; Home opens a signed-in one.
         router::init(views::start_destination(cx), cx);
@@ -204,6 +211,7 @@ fn open_window(cx: &mut App) -> gpui::Task<()> {
             is_resizable: true,
             app_owns_titlebar_drag: true,
             app_id: Some(APP_ID.into()),
+            icon: window_icon(),
             window_min_size: Some(LEAST_SIZE),
             // On Linux the app draws the whole frame: asking for client-side decorations
             // removes the desktop's title bar so the app's own bar is the title bar, with
@@ -226,6 +234,14 @@ fn open_window(cx: &mut App) -> gpui::Task<()> {
     cx.spawn(async move |_| {
         opening.await.expect("failed to open the window");
     })
+}
+
+/// The bundled app icon as raw pixels, for the window's taskbar/dock entry
+/// where the platform accepts one at window creation (X11).
+fn window_icon() -> Option<Arc<gpui::BgraImage>> {
+    const ICON: &[u8] = include_bytes!("../../../assets/icon/dev.animoe-256.png");
+    let icon = image::load_from_memory(ICON).ok()?.to_rgba8();
+    gpui::BgraImage::from_rgba(icon).ok().map(Arc::new)
 }
 
 /// The folder image covers are cached in, created up front so the HTTP

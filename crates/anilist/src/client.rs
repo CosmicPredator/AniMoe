@@ -483,6 +483,35 @@ impl MediaOps for AniList {
         crate::convert::media_page(response, page)
     }
 
+    async fn advanced_search(
+        &self,
+        query: crate::model::media::MediaAdvancedQuery,
+        page: crate::model::paging::Page,
+    ) -> Result<crate::model::paging::Paged<Vec<crate::model::media::Media>>, ApiError> {
+        let variables =
+            serde_json::to_value(crate::queries::media::AdvancedVariables::new(query, page))
+                .map_err(|error| ApiError::Config(error.to_string()))?;
+        let response: crate::graph::media::WireMediaPage = self
+            .execute(
+                Operation::query("MediaAdvanced"),
+                crate::queries::media::MEDIA_ADVANCED,
+                Some(variables),
+            )
+            .await?;
+        crate::convert::media_page(response, page)
+    }
+
+    async fn tag_collection(&self) -> Result<Vec<crate::model::media::MediaTag>, ApiError> {
+        let response: crate::graph::media::WireMediaTagCollection = self
+            .execute(
+                Operation::query("MediaTagCollection"),
+                crate::queries::media::MEDIA_TAG_COLLECTION,
+                None,
+            )
+            .await?;
+        Ok(crate::convert::tag_collection_from_wire(response))
+    }
+
     async fn trending(
         &self,
         kind: crate::model::media::MediaKind,
@@ -896,11 +925,9 @@ impl PeopleOps for AniList {
         page: crate::model::paging::Page,
     ) -> Result<crate::model::paging::Paged<Vec<crate::model::people::CharacterSummary>>, ApiError>
     {
-        let variables = serde_json::to_value(crate::queries::people::PeopleSearchVariables {
-            search: text.to_owned(),
-            page: page.page as i32,
-            per_page: page.per_page as i32,
-        })
+        let variables = serde_json::to_value(crate::queries::people::PeopleSearchVariables::plain(
+            text, page,
+        ))
         .map_err(|error| ApiError::Config(error.to_string()))?;
         let response: crate::graph::people::WireCharacterPage = self
             .execute(
@@ -918,11 +945,51 @@ impl PeopleOps for AniList {
         page: crate::model::paging::Page,
     ) -> Result<crate::model::paging::Paged<Vec<crate::model::people::StaffSummary>>, ApiError>
     {
-        let variables = serde_json::to_value(crate::queries::people::PeopleSearchVariables {
-            search: text.to_owned(),
-            page: page.page as i32,
-            per_page: page.per_page as i32,
-        })
+        let variables = serde_json::to_value(crate::queries::people::PeopleSearchVariables::plain(
+            text, page,
+        ))
+        .map_err(|error| ApiError::Config(error.to_string()))?;
+        let response: crate::graph::people::WireStaffPage = self
+            .execute(
+                Operation::query("StaffSearch"),
+                crate::queries::people::STAFF_SEARCH,
+                Some(variables),
+            )
+            .await?;
+        crate::convert::staff_page(response, page)
+    }
+
+    async fn search_characters_birthday(
+        &self,
+        text: &str,
+        birthday: bool,
+        page: crate::model::paging::Page,
+    ) -> Result<crate::model::paging::Paged<Vec<crate::model::people::CharacterSummary>>, ApiError>
+    {
+        let variables = serde_json::to_value(
+            crate::queries::people::PeopleSearchVariables::birthday(text, birthday, page),
+        )
+        .map_err(|error| ApiError::Config(error.to_string()))?;
+        let response: crate::graph::people::WireCharacterPage = self
+            .execute(
+                Operation::query("CharacterSearch"),
+                crate::queries::people::CHARACTER_SEARCH,
+                Some(variables),
+            )
+            .await?;
+        crate::convert::character_page(response, page)
+    }
+
+    async fn search_staff_birthday(
+        &self,
+        text: &str,
+        birthday: bool,
+        page: crate::model::paging::Page,
+    ) -> Result<crate::model::paging::Paged<Vec<crate::model::people::StaffSummary>>, ApiError>
+    {
+        let variables = serde_json::to_value(
+            crate::queries::people::PeopleSearchVariables::birthday(text, birthday, page),
+        )
         .map_err(|error| ApiError::Config(error.to_string()))?;
         let response: crate::graph::people::WireStaffPage = self
             .execute(
@@ -940,11 +1007,9 @@ impl PeopleOps for AniList {
         page: crate::model::paging::Page,
     ) -> Result<crate::model::paging::Paged<Vec<crate::model::activity::UserSummary>>, ApiError>
     {
-        let variables = serde_json::to_value(crate::queries::people::PeopleSearchVariables {
-            search: text.to_owned(),
-            page: page.page as i32,
-            per_page: page.per_page as i32,
-        })
+        let variables = serde_json::to_value(crate::queries::people::PeopleSearchVariables::plain(
+            text, page,
+        ))
         .map_err(|error| ApiError::Config(error.to_string()))?;
         let response: crate::graph::people::WireUserPage = self
             .execute(

@@ -438,7 +438,7 @@ impl RenderOnce for Modal {
                                     .icon("icons/x.svg")
                                     .small()
                                     .ghost()
-                                    // Sonora parity: the row itself fades its opacity during
+                                    // Reference behaviour: the row itself fades its opacity during
                                     // dismissal, so the close button shows no hover of its own.
                                     .hoverless()
                                     .tooltip("Dismiss")

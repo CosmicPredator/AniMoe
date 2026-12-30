@@ -10,6 +10,20 @@ const CREDENTIAL_EXAMPLE: &str = "src/credential.example.rs";
 fn main() {
     credentials();
     fonts();
+    windows_icon();
+}
+
+/// Embeds the AniMoe logo as the executable's Windows icon resource, so the
+/// taskbar entry and Explorer show it instead of the default Rust icon.
+fn windows_icon() {
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
+        return;
+    }
+    println!("cargo:rerun-if-changed=../../assets/icon/dev.animoe.ico");
+    println!("cargo:rerun-if-changed=../../packaging/windows/animoe.rc");
+    embed_resource::compile("../../packaging/windows/animoe.rc", embed_resource::NONE)
+        .manifest_optional()
+        .expect("cannot compile the Windows app icon resource");
 }
 
 /// Checks the local AniList credential file exists and carries real values

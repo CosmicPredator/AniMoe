@@ -1,4 +1,4 @@
-//! T3 verification: icon asset resolution for every glyph referenced by the ported
+//! T3 verification: icon asset resolution for every glyph referenced by workspace
 //! code (list harvested from `"icons/*.svg"` string literals across the workspace),
 //! plus the pack fallback chain documented in the plan (§3.6, §2.2).
 

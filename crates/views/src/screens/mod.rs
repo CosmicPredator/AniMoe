@@ -1,5 +1,6 @@
 pub(crate) mod character;
 pub(crate) mod explore;
+pub(crate) mod explore_filter;
 pub(crate) mod home;
 pub(crate) mod library;
 pub(crate) mod library_filter;

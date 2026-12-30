@@ -246,7 +246,7 @@ impl Element for Host {
                 Leave::Recede => {
                     // The zoom is geometry and stays; the blur rides the same fallback
                     // contract as the entrance it undoes and the veil bands, so a renderer
-                    // told `SONORA_BLUR=0` gets the zoom alone. The user's Blur setting
+                    // told `ANIMOE_BLUR=0` gets the zoom alone. The user's Blur setting
                     // (`glass::blurring`) never reaches it, exactly as it never reaches a
                     // veil band (A-PMU F3).
                     let filter = LayerFilter {

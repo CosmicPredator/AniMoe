@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=AniMoe
+GenericName=AniList Client
+Comment=Native desktop client for AniList
+Exec=animoe %U
+Icon=dev.animoe
+Terminal=false
+Categories=Network;Utility;
+Keywords=AniList;Anime;Manga;Tracking;
+StartupNotify=true
+StartupWMClass=dev.animoe

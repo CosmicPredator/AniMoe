@@ -1,11 +1,11 @@
-use std::sync::{Arc, LazyLock};
+use std::sync::LazyLock;
 use std::time::Duration;
 
-use gpui::{FontFeatures, SharedString};
+use gpui::{FontFeatureTag, FontFeatures, SharedString};
 
 /// Built once and shared, since every clock and number column on screen asks for it each frame.
 static TABULAR: LazyLock<FontFeatures> =
-    LazyLock::new(|| FontFeatures(Arc::new(vec![("tnum".into(), 1)])));
+    LazyLock::new(|| FontFeatures::new([(FontFeatureTag::expect_valid(*b"tnum"), 1)]));
 
 #[allow(
     dead_code,

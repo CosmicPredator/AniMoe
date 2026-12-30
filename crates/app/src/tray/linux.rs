@@ -1,7 +1,7 @@
 //! The Linux tray: a StatusNotifierItem served by `ksni` on its own thread,
-//! the shape of Sonora's `tray/sni.rs` translated to AniMoe's menu — the
-//! tracker's now-playing line, open the window, quit. Music-player controls
-//! have no equivalent here: the tracker only watches, it never steers.
+//! carrying AniMoe's menu — the tracker's now-playing line, open the window,
+//! quit. Playback controls have no equivalent here: the tracker only watches,
+//! it never steers.
 
 use std::sync::{Arc, OnceLock};
 
@@ -13,7 +13,7 @@ use ksni::{Category, ToolTip};
 use log::warn;
 use state::{Tracker, tracker_status_label};
 use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
-use ui::{APP_NAME, ActiveTheme as _};
+use ui::APP_NAME;
 
 /// The item's id, unique and consistent between sessions, matching the
 /// window's app id.
@@ -54,13 +54,7 @@ pub fn install(show: impl Fn(&mut App) + 'static, cx: &mut App) -> bool {
     // The menu is warm from the first open: the item spawns carrying the
     // state read here, before the tracker has ticked.
     let shown = shown(cx);
-    let colors = Glyph {
-        primary: channel(cx.theme().primary),
-        foreground: channel(cx.theme().primary_foreground),
-    };
-    let Some(mut icon) = Icon::new(sender, shown.clone(), colors) else {
-        return false;
-    };
+    let mut icon = Icon::new(sender, shown.clone());
     if let Err(error) = icon.spawn() {
         warn!("tray: cannot place the tray icon: {error:#}");
         return false;
@@ -88,21 +82,20 @@ struct Icon {
 }
 
 impl Icon {
-    fn new(sender: UnboundedSender<Event>, shown: Shown, colors: Glyph) -> Option<Self> {
-        Some(Self {
+    fn new(sender: UnboundedSender<Event>, shown: Shown) -> Self {
+        Self {
             item: Item {
                 sender,
-                colors,
                 pixmap: Arc::default(),
                 shown: Some(shown),
             },
             handle: None,
-        })
+        }
     }
 
     /// Registers the item on the session bus, served from a thread of its
     /// own. A sandbox cannot own the item's well-known bus name, so a
-    /// Flatpak registers under its unique name instead (Sonora's rationale).
+    /// Flatpak registers under its unique name instead.
     fn spawn(&mut self) -> Result<()> {
         let handle = self
             .item
@@ -195,11 +188,9 @@ fn shown(cx: &App) -> Shown {
 #[derive(Clone)]
 struct Item {
     sender: UnboundedSender<Event>,
-    /// The icon in every size a host may draw, drawn once on the tray's own
-    /// thread the first time a host asks, so an unshown item draws nothing.
+    /// The icon in every size a host may draw, rendered once on the tray's
+    /// own thread the first time a host asks, so an unshown item draws nothing.
     pixmap: Arc<OnceLock<Vec<ksni::Icon>>>,
-    /// The colours the icon is drawn in, captured from the theme at install.
-    colors: Glyph,
     shown: Option<Shown>,
 }
 
@@ -222,17 +213,14 @@ impl ksni::Tray for Item {
         APP_NAME.to_owned()
     }
 
-    // The app has no installed icon a host's theme could resolve yet, so the
-    // item carries only its pixmap.
+    // The item always carries its own pixmaps so it works from an unpacked
+    // archive or AppImage where no matching theme icon is installed.
     fn icon_name(&self) -> String {
         String::new()
     }
 
     fn icon_pixmap(&self) -> Vec<ksni::Icon> {
-        let colors = self.colors;
-        self.pixmap
-            .get_or_init(|| SIZES.iter().map(|&size| glyph(size, &colors)).collect())
-            .clone()
+        self.pixmap.get_or_init(pixmaps).clone()
     }
 
     fn tool_tip(&self) -> ToolTip {
@@ -291,83 +279,36 @@ impl ksni::Tray for Item {
     }
 }
 
-/// The theme colours the icon is drawn in, as straight-alpha sRGB.
-#[derive(Clone, Copy)]
-struct Glyph {
-    primary: [u8; 3],
-    foreground: [u8; 3],
-}
+/// The bundled logo the tray renders at every size a host may ask for.
+const TRAY_LOGO: &[u8] = include_bytes!("../../../../assets/icon/dev.animoe-256.png");
 
-/// One theme colour as sRGB bytes.
-fn channel(hsla: gpui::Hsla) -> [u8; 3] {
-    let rgba = gpui::Rgba::from(hsla);
-    let byte = |value: f32| (value * 255.).round().clamp(0., 255.) as u8;
-    [byte(rgba.r), byte(rgba.g), byte(rgba.b)]
-}
-
-/// The icon a host draws while the app has no real one: a rounded square in
-/// the theme's primary wearing the theme's foreground play wedge. Drawn
-/// straight into ARGB32 pixels, no image library involved; swapped for the
-/// bundled app icon once one exists.
-fn glyph(size: u32, colors: &Glyph) -> ksni::Icon {
-    let half = size as f32 / 2.;
-    let radius = half * 0.42;
-
-    let mut data = Vec::with_capacity((size * size * 4) as usize);
-    for y in 0..size {
-        for x in 0..size {
-            // Sample at the pixel's centre, coordinates from the middle.
-            let px = x as f32 + 0.5 - half;
-            let py = y as f32 + 0.5 - half;
-
-            // A rounded square's signed distance: the corner arc's distance
-            // outside, the axis slabs' inside.
-            let qx = px.abs() - (half - radius);
-            let qy = py.abs() - (half - radius);
-            let square = qx.max(0.).hypot(qy.max(0.)) + qx.max(qy).min(0.) - radius;
-            let cover = (0.5 - square).clamp(0., 1.);
-
-            let wedge = wedge_coverage((px, py), size as f32);
-            let [r, g, b] = over(colors.foreground, colors.primary, wedge);
-            data.push((cover * 255.).round() as u8);
-            data.push(r);
-            data.push(g);
-            data.push(b);
+/// Renders the bundled logo at each tray size as the ARGB32 pixmaps SNI
+/// hosts expect.
+fn pixmaps() -> Vec<ksni::Icon> {
+    let source = match image::load_from_memory(TRAY_LOGO) {
+        Ok(logo) => logo.to_rgba8(),
+        Err(error) => {
+            warn!("tray: cannot decode the bundled logo: {error}");
+            return Vec::new();
         }
-    }
-    ksni::Icon {
-        width: size as i32,
-        height: size as i32,
-        data,
-    }
-}
-
-/// Coverage of the play wedge for one pixel: the point's signed distance to
-/// each edge half-plane (negative inside), softened over a pixel, the
-/// intersection taken as the minimum. The wedge, as fractions of the icon
-/// size, is wound clockwise in screen order (y grows downward), which puts
-/// the inside on the negative side of every edge.
-fn wedge_coverage(point: (f32, f32), size: f32) -> f32 {
-    const PLAY: [(f32, f32); 3] = [(-0.14, -0.20), (-0.14, 0.20), (0.24, 0.)];
-    let mut coverage: f32 = 1.;
-    for i in 0..3 {
-        let a = (PLAY[i].0 * size, PLAY[i].1 * size);
-        let b = (PLAY[(i + 1) % 3].0 * size, PLAY[(i + 1) % 3].1 * size);
-        let edge = (b.0 - a.0, b.1 - a.1);
-        let len = edge.0.hypot(edge.1);
-        if len == 0. {
-            continue;
-        }
-        let distance = (edge.0 * (point.1 - a.1) - edge.1 * (point.0 - a.0)) / len;
-        coverage = coverage.min((0.5 - distance).clamp(0., 1.));
-    }
-    coverage
-}
-
-/// Foreground over background at coverage `w`, straight alpha.
-fn over(fg: [u8; 3], bg: [u8; 3], w: f32) -> [u8; 3] {
-    let mix = |f: u8, b: u8| (f as f32 * w + b as f32 * (1. - w)).round() as u8;
-    [mix(fg[0], bg[0]), mix(fg[1], bg[1]), mix(fg[2], bg[2])]
+    };
+    SIZES
+        .iter()
+        .map(|&size| {
+            let scaled =
+                image::imageops::resize(&source, size, size, image::imageops::FilterType::Lanczos3);
+            let mut data = Vec::with_capacity((size * size * 4) as usize);
+            for pixel in scaled.pixels() {
+                let [r, g, b, a] = pixel.0;
+                data.extend_from_slice(&[a, r, g, b]);
+            }
+            ksni::Icon {
+                width: size as i32,
+                height: size as i32,
+                data,
+            }
+        })
+        .collect()
 }
 
 /// Whether a sandbox cannot own the item's well-known bus name.

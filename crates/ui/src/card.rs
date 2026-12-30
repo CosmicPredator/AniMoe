@@ -19,7 +19,7 @@ const BAR_TITLE: (Pixels, Pixels) = (px(140.), px(11.));
 const BAR_META: (Pixels, Pixels) = (px(90.), px(9.));
 /// The room between a card's title and its caption in rems, the `gap_1p5` of a track row.
 const TEXT_GAP: f32 = 0.375;
-/// How tight a stacked title and meta line sit, as Sonora's table rows do.
+/// How tight a stacked title and meta line sit, as table rows do.
 const STACKED_LEADING: f32 = 1.1;
 
 pub const CARD_GROUP: &str = "card";

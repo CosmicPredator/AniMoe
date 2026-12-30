@@ -12,8 +12,6 @@
 //!   rebinding is a later feature).
 //! - **Storage** reports the data folder, the database sizes and the image
 //!   cache, with a confirmed clear action.
-//! - **Sync** says plainly that AniList is the source of truth and when the
-//!   libraries load; the library page's header owns the reload action.
 //! - **General** has nothing real to offer yet and says so.
 //! - **About** carries the app's version and its factual credits.
 
@@ -24,8 +22,8 @@ use std::path::Path;
 use gpui::accesskit::Role;
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, ClickEvent, Context, Entity, FocusHandle, Focusable, PathPromptOptions,
-    Render, ScrollHandle, SharedString, Task, Window, div,
+    AnyElement, App, ClickEvent, Context, Entity, FocusHandle, Focusable, FontWeight,
+    PathPromptOptions, Render, ScrollHandle, SharedString, Task, Window, div, img, relative,
 };
 use input::{Section, Shortcut, shortcuts};
 use router::{Destination, SettingsPage};
@@ -35,14 +33,13 @@ use state::{
     dir_size, file_size, image_cache_files, image_cache_root, size_label,
 };
 use ui::{
-    ActiveTheme as _, Avatar, Button, Field, IconButton, Input, Kbd, Label, Menu, MenuItem,
-    MenuSearch, Modal, ModalFocus, Pace, Picker, Popovers, Rounding, RowSize, SCALE_STEP, Scroller,
-    Separator, Stillness, Switch, TabBar, Text, ThemeKind, Vacancy,
+    ActiveTheme as _, Avatar, Button, Field, IconButton, Input, Kbd, LEADING, Label, Menu,
+    MenuItem, MenuSearch, Modal, ModalFocus, Pace, Picker, Popovers, Rounding, RowSize, SCALE_STEP,
+    Scroller, Stillness, Switch, TabBar, Text, ThemeKind, Vacancy,
 };
 
 use crate::chrome::Chrome;
 use crate::chrome::toasts::{ToastRequest, ToastStack};
-use crate::shared::PageHeader;
 use crate::shared::appearance::{Appearance, Tint};
 
 /// How the pane's async storage facts stand.
@@ -536,6 +533,7 @@ impl SettingsView {
         TabBar::new("settings-rail")
             .name("Settings sections")
             .items(items)
+            .self_start()
             .into_any_element()
     }
 
@@ -547,7 +545,6 @@ impl SettingsView {
             SettingsPage::Tracking => self.tracking_pane(cx),
             SettingsPage::Keybinds => keybinds_pane(cx),
             SettingsPage::Storage => self.storage_pane(cx),
-            SettingsPage::Sync => self.sync_pane(cx),
             SettingsPage::About => about_pane(cx),
             SettingsPage::General => general_pane(
                 &self.start_page,
@@ -618,9 +615,14 @@ impl SettingsView {
                 });
             }));
 
+        let port_width = theme.metrics.control * 2.5;
+        let password_width = theme.metrics.control * 5.;
+        let fields_width = port_width + password_width + theme.metrics.pad;
+
         div()
             .flex()
             .flex_col()
+            .gap(theme.metrics.inset)
             .children([
                 section(
                     "Track playback",
@@ -633,8 +635,9 @@ impl SettingsView {
                     )],
                     cx,
                 ),
-                section(
+                section_action(
                     "Players",
+                    Some(save_players.into_any_element()),
                     vec![
                         setting(
                             "VLC",
@@ -648,15 +651,14 @@ impl SettingsView {
                                 .child(vlc_switch)
                                 .child(
                                     div()
-                                        .w(theme.metrics.control * 3.)
+                                        .w(port_width)
                                         .child(Field::new(&self.vlc_port, cx).label("Port")),
                                 )
                                 .child(
-                                    div().w(theme.metrics.control * 3.).child(
+                                    div().w(password_width).child(
                                         Field::new(&self.vlc_password, cx).label("Password"),
                                     ),
-                                )
-                                .child(save_players),
+                                ),
                             cx,
                         ),
                         setting(
@@ -670,7 +672,7 @@ impl SettingsView {
                                 .gap(theme.metrics.pad)
                                 .child(mpv_switch)
                                 .child(
-                                    div().w(theme.metrics.control * 6.).child(
+                                    div().w(fields_width).child(
                                         Field::new(&self.mpv_socket, cx).label("Socket path"),
                                     ),
                                 ),
@@ -879,6 +881,7 @@ impl SettingsView {
         div()
             .flex()
             .flex_col()
+            .gap(theme.metrics.inset)
             .children([
                 section(
                     "Look",
@@ -1137,6 +1140,7 @@ impl SettingsView {
         div()
             .flex()
             .flex_col()
+            .gap(theme.metrics.inset)
             .children([
                 section("Account", vec![card], cx),
                 section(
@@ -1260,6 +1264,7 @@ impl SettingsView {
         div()
             .flex()
             .flex_col()
+            .gap(theme.metrics.inset)
             .children([
                 section(
                     "Where the app keeps its data",
@@ -1284,31 +1289,6 @@ impl SettingsView {
                 section("Sizes", size_rows, cx),
             ])
             .into_any_element()
-    }
-
-    /// The Sync pane: what sync actually is.
-    fn sync_pane(&self, cx: &Context<Self>) -> AnyElement {
-        section(
-            "Sync",
-            vec![
-                setting(
-                    "Source of truth",
-                    "AniList holds every list; the app keeps no offline copy to \
-                     merge, and every change is written to AniList as it happens.",
-                    div(),
-                    cx,
-                ),
-                setting(
-                    "Loading",
-                    "Libraries load on sign-in and retry on reconnect. Reload a \
-                     list from its page's header.",
-                    div(),
-                    cx,
-                ),
-            ],
-            cx,
-        )
-        .into_any_element()
     }
 }
 
@@ -1449,6 +1429,7 @@ fn general_pane(
     div()
         .flex()
         .flex_col()
+        .gap(cx.theme().metrics.inset)
         .children([
             section(
                 "Start-up",
@@ -1533,7 +1514,7 @@ fn keybinds_pane(cx: &Context<SettingsView>) -> AnyElement {
     div()
         .flex()
         .flex_col()
-        .gap(cx.theme().metrics.pad)
+        .gap(cx.theme().metrics.inset)
         .child(
             Label::new("Rebinding comes later; these are the shortcuts as they are today.")
                 .text_color(cx.theme().muted_foreground),
@@ -1542,30 +1523,170 @@ fn keybinds_pane(cx: &Context<SettingsView>) -> AnyElement {
         .into_any_element()
 }
 
-/// The About pane: the app's version, the data source and the upstream
-/// credits — factual only.
+/// The app's logo as a bundled image asset.
+const LOGO: &str = "icon/dev.animoe-512.png";
+const REPO_URL: &str = "https://github.com/CosmicPredator/AniMoe";
+const ISSUES_URL: &str = "https://github.com/CosmicPredator/AniMoe/issues";
+const LICENSE_URL: &str = "https://github.com/CosmicPredator/AniMoe/blob/main/LICENSE";
+const AUTHOR_URL: &str = "https://github.com/CosmicPredator";
+
+/// One outline link button in the About pane.
+fn about_link(
+    id: &'static str,
+    label: &'static str,
+    icon: &'static str,
+    url: &'static str,
+) -> Button {
+    Button::new(id)
+        .small()
+        .outline()
+        .icon(icons::path(icon))
+        .label(label)
+        .on_click(move |_, _, cx| cx.open_url(url))
+}
+
+/// The About pane: the app's hero card with its logo and links, the license
+/// line and a small credit footer.
 fn about_pane(cx: &Context<SettingsView>) -> AnyElement {
     let theme = *cx.theme();
     let version = env!("CARGO_PKG_VERSION");
-    let quiet = |text: SharedString| Label::new(text).text_color(theme.muted_foreground);
-    div()
+    let hero = div()
         .flex()
-        .flex_col()
-        .gap_1()
+        .flex_wrap()
+        .items_center()
+        .w_full()
+        .gap(theme.metrics.inset)
+        .p(theme.metrics.inset)
+        .rounded(theme.radius)
+        .border_1()
+        .border_color(theme.border)
+        .bg(theme.secondary)
+        .child(img(LOGO).size(theme.metrics.poster))
         .child(
             div()
                 .flex()
-                .items_baseline()
-                .gap_2()
-                .child(Label::new(ui::APP_NAME))
-                .child(Label::new(SharedString::from(format!("v{version}"))).eyebrow()),
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap(theme.metrics.pad * 1.5)
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_0()
+                        .child(
+                            div()
+                                .flex()
+                                .flex_wrap()
+                                .items_baseline()
+                                .gap(theme.metrics.pad)
+                                .child(
+                                    Label::new(ui::APP_NAME)
+                                        .text_size(theme.text(Text::Title))
+                                        .line_height(relative(LEADING))
+                                        .font_weight(FontWeight::SEMIBOLD),
+                                )
+                                .child(
+                                    Label::new(SharedString::from(format!("v{version}")))
+                                        .eyebrow()
+                                        .line_height(relative(LEADING)),
+                                ),
+                        )
+                        .child(
+                            Label::new("for AniList")
+                                .text_size(theme.text(Text::Heading))
+                                .line_height(relative(LEADING))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(theme.muted_foreground),
+                        ),
+                )
+                .child(
+                    Label::new("A native desktop client for AniList, built with Rust and GPUI.")
+                        .text_size(theme.text(Text::Body))
+                        .text_color(theme.muted_foreground),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap(theme.metrics.pad)
+                        .child(about_link(
+                            "settings-about-github",
+                            "GitHub",
+                            "icons/github.svg",
+                            REPO_URL,
+                        ))
+                        .child(about_link(
+                            "settings-about-issues",
+                            "Issues",
+                            "icons/message-circle.svg",
+                            ISSUES_URL,
+                        ))
+                        .child(about_link(
+                            "settings-about-license",
+                            "License",
+                            "icons/info.svg",
+                            LICENSE_URL,
+                        ))
+                        .child(about_link(
+                            "settings-about-author",
+                            "CosmicPredator",
+                            "icons/user-round.svg",
+                            AUTHOR_URL,
+                        )),
+                ),
+        );
+
+    let heart = || {
+        div()
+            .flex()
+            .items_center()
+            .justify_center()
+            .gap_1()
+            .child(
+                Label::new("Developed with")
+                    .text_size(theme.text(Text::Small))
+                    .text_color(theme.muted_foreground),
+            )
+            .child(
+                Label::new("♥")
+                    .text_size(theme.text(Text::Small))
+                    .text_color(theme.status_error),
+            )
+            .child(
+                Label::new("by")
+                    .text_size(theme.text(Text::Small))
+                    .text_color(theme.muted_foreground),
+            )
+            .child(
+                Label::new("CosmicPredator")
+                    .text_size(theme.text(Text::Small))
+                    .font_weight(FontWeight::MEDIUM),
+            )
+    };
+
+    div()
+        .flex()
+        .flex_col()
+        .w_full()
+        .gap(theme.metrics.inset)
+        .child(hero)
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .items_center()
+                .w_full()
+                .gap(theme.metrics.pad)
+                .child(
+                    Label::new("Licensed under the GNU General Public License v3.0 or later")
+                        .text_size(theme.text(Text::Small))
+                        .text_color(theme.muted_foreground),
+                )
+                .child(heart()),
         )
-        .child(quiet(
-            "Lists, activity and progress live on AniList — anilist.co".into(),
-        ))
-        .child(quiet(
-            "Built with GPUI; the design system is ported from Sonora.".into(),
-        ))
         .into_any_element()
 }
 
@@ -1591,6 +1712,16 @@ fn vacancy_pane(page: SettingsPage) -> AnyElement {
 
 /// A heading over a group of setting rows, in the showcase's voice.
 fn section(name: &'static str, rows: Vec<AnyElement>, cx: &Context<SettingsView>) -> AnyElement {
+    section_action(name, None, rows, cx)
+}
+
+/// A section whose heading carries an action at the end of its row.
+fn section_action(
+    name: &'static str,
+    action: Option<AnyElement>,
+    rows: Vec<AnyElement>,
+    cx: &Context<SettingsView>,
+) -> AnyElement {
     let theme = *cx.theme();
     div()
         .id(SharedString::from(format!("settings-pane-{name}")))
@@ -1598,24 +1729,25 @@ fn section(name: &'static str, rows: Vec<AnyElement>, cx: &Context<SettingsView>
         .flex_col()
         .w_full()
         .min_w_0()
+        .gap(theme.metrics.pad)
         .child(
             div()
                 .flex()
                 .items_center()
+                .justify_between()
                 .gap(theme.metrics.pad)
                 .child(
                     Label::new(name)
-                        .eyebrow()
-                        .font_weight(gpui::FontWeight::MEDIUM),
+                        .title()
+                        .heading(format!("settings-section-{name}"), 2),
                 )
-                .child(Separator::horizontal().flex_1()),
+                .children(action),
         )
         .child(
             div()
                 .flex()
                 .flex_col()
                 .gap(theme.metrics.pad * 2.)
-                .pt(theme.metrics.pad)
                 .children(rows),
         )
         .into_any_element()
@@ -1686,7 +1818,8 @@ fn row(items: Vec<AnyElement>, cx: &Context<SettingsView>) -> AnyElement {
 impl Render for SettingsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = *cx.theme();
-        let page = Chrome::page(window, cx);
+        let pad = theme.metrics.inset;
+        let content_w = (Chrome::page(window, cx) - pad * 2.).max(theme.metrics.poster * 2.);
         let modal = self
             .confirm
             .is_some()
@@ -1698,30 +1831,38 @@ impl Render for SettingsView {
             .flex()
             .flex_col()
             .flex_1()
+            .w_full()
+            .h_full()
             .min_h_0()
+            .min_w_0()
             .text_color(theme.foreground)
             .track_focus(&self.focus)
             .child(
                 Scroller::new("settings", &self.scrollbar)
                     .size_full()
-                    .fade_scrolled(theme.metrics.inset)
-                    .fade_remaining(theme.metrics.inset)
+                    .fade_scrolled(pad)
+                    .fade_remaining(pad)
                     .child(
-                        div().flex().flex_col().items_center().w_full().child(
+                        div().flex().w_full().justify_center().child(
                             div()
-                                .w(page)
+                                .w(content_w)
                                 .flex()
                                 .flex_col()
                                 .min_w_0()
-                                .px(theme.metrics.inset)
-                                .pt(theme.metrics.pad)
-                                .pb(theme.metrics.pad * 3.)
+                                .pt(pad * 1.25)
+                                .pb(pad * 1.5)
                                 .child(
-                                    PageHeader::new("Settings")
-                                        .detail("The app's look, keys and accounts."),
+                                    Label::new("Settings")
+                                        .heading("settings-title", 1)
+                                        .text_size(theme.text(Text::Display))
+                                        .line_height(relative(LEADING))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .min_w_0()
+                                        .truncate(),
                                 )
-                                .child(self.rail(cx))
                                 .child(div().h(theme.metrics.pad * 2.))
+                                .child(self.rail(cx))
+                                .child(div().h(pad))
                                 .child(self.pane(cx)),
                         ),
                     ),

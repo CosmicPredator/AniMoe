@@ -111,7 +111,7 @@ pub enum TransportError {
 
 impl TransportError {
     /// True for connection establishment/drop failures; queries retry these
-    /// exactly once (Sonora `dropped()` rule), mutations never do.
+    /// exactly once (single retry for dropped connections), mutations never do.
     pub fn is_connect(&self) -> bool {
         matches!(self, TransportError::Connect(_))
     }

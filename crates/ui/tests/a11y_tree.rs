@@ -1,5 +1,4 @@
-//! Headless regression suite for the ported ui primitives, trimmed from Sonora's
-//! `crates/ui/tests/a11y_tree.rs` (which keeps sonorahq/sonora#1101 fixed: NVDA heard silence).
+//! Headless regression suite for the UI primitives.
 //!
 //! A node reaches the AccessKit tree only when its element carries BOTH an id
 //! and a role (`Element::a11y_role()` returns `Some`). Each test renders one
@@ -12,7 +11,7 @@
 //! `None`. The `NO NODE` lines below are the silence: no role means no node,
 //! so a screen reader falls back to announcing the whole window.
 //!
-//! Carried over from Sonora's header, and true of these ports unchanged:
+//! These primitives share one headless limitation:
 //! `Switch`, `Kbd`, `Menu`, `Modal`, `Picker` and the `IconButton` wrapper
 //! box their element into `AnyElement`/`Motion`/`Glowed` before returning, and
 //! those do not forward `a11y_role` (verified in the pinned fork:
@@ -22,10 +21,10 @@
 //! menu.rs:1341 `Menu`, menu.rs:1019 `MenuItem`), so the live tree still nests
 //! them during prepaint; only a headless snapshot is blind to them. Their
 //! cases below assert that documented top-level blindness as a canary, and the
-//! live announcement stays a manual NVDA pass, exactly as in Sonora.
+//! live announcement stays a manual NVDA pass.
 //!
-//! Scrubber/Pin/OptionCard/OtpInput/DraggedPin/RangeScrubber/Spot cases are
-//! dropped with their music-only sources (plan §2.4 "Deliberately NOT ported").
+//! Scrubber/Pin/OptionCard/OtpInput/DraggedPin/RangeScrubber/Spot are not part
+//! of AniMoe's UI and are omitted.
 
 use std::{cell::RefCell, panic::AssertUnwindSafe, rc::Rc};
 
@@ -41,7 +40,7 @@ use ui::{
 };
 
 /// Formats what the frame builder would put in the tree for `element`.
-/// Sonora's formatter plus the numeric bounds, which `ProgressBar` is required to carry.
+/// The a11y formatter plus the numeric bounds, which `ProgressBar` is required to carry.
 fn snapshot(element_name: &str, element: &impl Element) -> String {
     let id = element.id().map(|id| format!("{id:?}"));
     match element.a11y_role() {
@@ -319,7 +318,7 @@ async fn named_icon_button_forwards_to_a_spoken_button(cx: &mut TestAppContext) 
 /// `self.button.render(..).into_any_element()` (icon_button.rs:149) and
 /// `AnyElement` does not forward `a11y_role` at the pinned rev, so the built
 /// output reads NO NODE even though the live tree still nests the inner button
-/// node (the Switch situation Sonora documents in its header). If the wrapper
+/// node (the Switch limitation documented above). If the wrapper
 /// is ever unboxed the snapshot gains `role=Button` and this test fails loudly
 /// in the right direction: update it to assert the role then.
 #[gpui::test]
@@ -406,7 +405,7 @@ async fn progress_bar_clamps_values_into_the_bar(cx: &mut TestAppContext) {
 
 // -------------------------------------------------- wrapped-role canaries (W3/W4)
 
-/// Sonora's own limitation, inherited unchanged: `Switch` sets `Role::Switch`
+/// Documented limitation: `Switch` sets `Role::Switch`
 /// with its toggled state on the inner track div (switch.rs:126-128) and boxes
 /// the result into `AnyElement`/`Motion` wrappers, so only the live tree nests
 /// the node. The headless built output must read NO NODE — and if that ever
@@ -933,12 +932,12 @@ async fn glowed_row_keeps_its_role_and_name(cx: &mut TestAppContext) {
 
 // ------------------------------------------------------------- surface canaries (W4)
 
-/// Canary for Sonora's documented headless limit, unchanged in the port: the
+/// Canary for the documented headless limit: the
 /// dialog's `Role::Dialog` with its title as name sits on the panel node
 /// nested under the modal frame (modal.rs:374-378), and `Modal::render` returns
 /// the frame boxed through `deferred`/`AnyElement`, so the built top-level
 /// output reads NO NODE. The live tree still nests the panel node during
-/// prepaint; its announcement is a manual NVDA pass, exactly as in Sonora.
+/// prepaint; its announcement is a manual NVDA pass.
 #[gpui::test]
 async fn modal_dialog_role_sits_on_its_nested_panel(cx: &mut TestAppContext) {
     let lines = open_probe(cx, |window, cx| {

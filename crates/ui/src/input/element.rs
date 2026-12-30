@@ -1,9 +1,9 @@
 use gpui::prelude::*;
 use gpui::{
-    App, Bounds, BoxShadow, ContentMask, Context, CursorStyle, DispatchPhase, Div, Element,
-    ElementInputHandler, Entity, GlobalElementId, Hsla, InspectorElementId, LayoutId, MouseButton,
-    MouseMoveEvent, PaintQuad, Pixels, Point, ShapedLine, SharedString, Style, TextRun,
-    UnderlineStyle, Window, div, fill, point, px, relative, size, svg,
+    App, Bounds, BoxShadow, ClipboardKind, ContentMask, Context, CursorStyle, DispatchPhase, Div,
+    Element, ElementInputHandler, Entity, GlobalElementId, Hsla, InspectorElementId, LayoutId,
+    MouseButton, MouseMoveEvent, PaintQuad, Pixels, Point, ShapedLine, SharedString, Style,
+    TextRun, UnderlineStyle, Window, div, fill, point, px, relative, size, svg,
 };
 
 use crate::button::Button;
@@ -347,7 +347,7 @@ impl Render for Input {
         let empty = self.selected_range.is_empty();
         let context_menu = self.context_menu.map(|position| {
             let paste = cx
-                .read_from_clipboard()
+                .read_clipboard(ClipboardKind::Standard)
                 .and_then(|item| item.text())
                 .is_some();
             Popup::new(

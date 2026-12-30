@@ -1,4 +1,4 @@
-//! The design-system showcase: every ported component in every state, one scrolling page.
+//! The design-system showcase: every component in every state, one scrolling page.
 //! Phase 0 only: the page exists so the design system can be inspected in the running app,
 //! and leaves again when the real screens land.
 

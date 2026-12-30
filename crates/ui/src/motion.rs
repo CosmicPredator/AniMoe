@@ -226,10 +226,10 @@ pub trait Veiled: Styled + Sized {
     /// stands in for the fade. It stays out of the way of a cached layout.
     ///
     /// The zoom is geometry and always runs; the blur is a paint filter and answers the same
-    /// fallback contract the veil bands do, so a renderer told `SONORA_BLUR=0` gets the zoom
+    /// fallback contract the veil bands do, so a renderer told `ANIMOE_BLUR=0` gets the zoom
     /// alone. Note the two gates stay distinct (A-PMU F3): frosted surfaces ask the listener's
     /// Blur setting (`glass::blurring`), while these motion blurs and the veil bands answer the
-    /// `SONORA_BLUR` environment (`veil::effects`), since a refinement like this one carries no
+    /// `ANIMOE_BLUR` environment (`veil::effects`), since a refinement like this one carries no
     /// `App` to read a theme with.
     fn veiled(self, hidden: f32) -> Self {
         let hidden = hidden.clamp(0., 1.);

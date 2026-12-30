@@ -1,5 +1,5 @@
-//! The design system of AniMoe: a port of Sonora's `ui` crate, re-tokened for an
-//! anime and manga library. The crate surface is the frozen contract the other crates code
+//! The design system of AniMoe: tokens and components for an anime and manga
+//! library. The crate surface is the frozen contract the other crates code
 //! against; see `docs/architecture.md`.
 
 /// The product's user-facing name — the single source for every surface that
@@ -12,6 +12,7 @@ mod artwork;
 mod badge;
 mod button;
 mod card;
+pub mod chart;
 mod checkbox;
 mod controls;
 pub mod date_picker;
@@ -65,9 +66,12 @@ mod veil;
 pub use arrow_ring::ArrowRing;
 pub use artwork::{Artwork, Avatar};
 pub use badge::Badge;
-pub use button::Side; // local enum defined in button.rs (panel.rs not ported)
+pub use button::Side; // local enum defined in button.rs
 pub use button::{Button, SMALL_INSET};
 pub use card::{CARD_GROUP, Card};
+pub use chart::{
+    BarChart, ChartClick, ChartDatum, DonutChart, LineChart, RankedBar, RankedBars, series_palette,
+};
 pub use checkbox::Checkbox;
 pub use controls::WindowControls;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
@@ -76,7 +80,7 @@ pub use date_picker::{Date, DatePicker};
 pub use deck::Deck;
 pub use dropdown::Dropdown;
 pub use form::{FORM_CONTEXT, Field, Form, NextField, PreviousField, Submit, step_focus};
-pub use glass::{BAR_FILL, GLASS_BLUR, GLASS_FILL, Glass, blurring, popover_fill};
+pub use glass::{BAR_FILL, GLASS_BLUR, GLASS_FILL, Glass, blurring, pane_fill, popover_fill};
 pub use glide::{Glide, ScrollPosition, scrolling};
 pub use hint::Hint;
 pub use hold::{Held, Hold, held};

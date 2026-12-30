@@ -308,6 +308,17 @@ fn tag_from_wire(wire: WireTag) -> MediaTag {
     }
 }
 
+/// Converts the `MediaTagCollection` catalogue response into tag models.
+pub(crate) fn tag_collection_from_wire(
+    wire: crate::graph::media::WireMediaTagCollection,
+) -> Vec<MediaTag> {
+    wire.tags
+        .unwrap_or_default()
+        .into_iter()
+        .map(tag_from_wire)
+        .collect()
+}
+
 fn format_from_wire(wire: crate::graph::media::WireMediaFormat) -> MediaFormat {
     match wire {
         crate::graph::media::WireMediaFormat::Tv => MediaFormat::Tv,

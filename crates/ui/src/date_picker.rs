@@ -154,6 +154,18 @@ impl DatePicker {
         self.value
     }
 
+    /// Replaces the picker's value from the owner, for a dialog reopening on
+    /// a stored draft. Equal values are left untouched.
+    pub fn set_value(&mut self, value: Option<Date>, cx: &mut Context<Self>) {
+        if self.value == value {
+            return;
+        }
+        self.value = value;
+        self.shown = None;
+        self.popovers.close();
+        cx.notify();
+    }
+
     /// Empties the picker.
     pub fn clear(&mut self, cx: &mut Context<Self>) {
         self.value = None;

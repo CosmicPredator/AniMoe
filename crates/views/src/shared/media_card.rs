@@ -6,8 +6,8 @@ use std::rc::Rc;
 use gpui::accesskit::Role;
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, ClickEvent, ElementId, IntoElement, MouseDownEvent, Pixels, RenderOnce,
-    SharedString, Window, div, px, relative, svg,
+    AnyElement, App, ClickEvent, ElementId, Hsla, IntoElement, MouseDownEvent, Pixels, RenderOnce,
+    SharedString, Window, div, img, linear_color_stop, linear_gradient, px, relative, svg,
 };
 use router::MediaKind;
 use ui::{
@@ -132,6 +132,7 @@ pub(crate) struct MediaCard {
     status: Option<Status>,
     progress: Option<(u32, Option<u32>)>,
     badge: Option<SharedString>,
+    rank: Option<usize>,
     hint: Option<SharedString>,
     width: Option<Pixels>,
     loading: bool,
@@ -154,6 +155,7 @@ impl MediaCard {
             status: None,
             progress: None,
             badge: None,
+            rank: None,
             hint: None,
             width: None,
             loading: false,
@@ -210,6 +212,13 @@ impl MediaCard {
     /// An airing badge over the poster's top corner.
     pub fn badge(mut self, text: impl Into<SharedString>) -> Self {
         self.badge = Some(text.into());
+        self
+    }
+
+    /// A prominent ranked-position marker (`#1`, `#2`, …) over the poster's
+    /// top-left corner, the Trending shelf's countdown-style tab.
+    pub fn rank(mut self, rank: usize) -> Self {
+        self.rank = Some(rank);
         self
     }
 
@@ -367,6 +376,39 @@ impl RenderOnce for MediaCard {
                         .right(pad / 2.)
                         .child(Badge::text(badge)),
                 )
+            })
+            .when_some(self.rank, |poster, rank| {
+                // A Netflix-style gradient rank mark riding the cover's
+                // bottom-left: a dark scrim grounds it over the artwork and
+                // the pre-rendered gradient numeral (gold, silver and bronze
+                // for the top three, cool silver after) wears a thick dark
+                // outline so it reads over any cover.
+                let shade = Hsla {
+                    a: 0.9,
+                    ..theme.overlay
+                };
+                let rank_h = theme.text(Text::Display) * 1.9;
+                poster
+                    .child(
+                        div()
+                            .absolute()
+                            .left_0()
+                            .right_0()
+                            .bottom_0()
+                            .h(cover_h * 0.52)
+                            .bg(linear_gradient(
+                                180.,
+                                linear_color_stop(shade.opacity(0.), 0.),
+                                linear_color_stop(shade, 1.),
+                            )),
+                    )
+                    .child(
+                        div().absolute().left(pad / 2.).bottom(pad / 2.).child(
+                            img(SharedString::from(format!("icons/rank/{rank}.svg")))
+                                .w(rank_h)
+                                .h(rank_h),
+                        ),
+                    )
             })
             // The hover quick-status overlay stands as the poster's last child, and shows
             // on cards that have no progress to count.

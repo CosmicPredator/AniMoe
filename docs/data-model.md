@@ -10,7 +10,7 @@ persistence of these models: `docs/database-schema.md`.
 
 - **Presentation-independent:** model structs mention neither `gpui` (not even `SharedString` —
   use `String`/`Arc<str>`) nor GraphQL documents. The router carries ids as `SharedString`
-  rendered *at the boundary* (Sonora precedent: "IDs are `SharedString` parsed at the
+  rendered *at the boundary* (reference precedent: "IDs are `SharedString` parsed at the
   boundary", `router/src/lib.rs:386-414`).
 - **Wire-independence:** no codegen (`cynic`/`graphql-client`) types leak across the boundary.
   Raw wire structs live in a private `graph/` submodule; hand-written `from_wire` conversions
@@ -201,7 +201,7 @@ pub struct AiringEntry { pub media: Media, pub airing: NextAiring }
 | `Boolean` | `bool` | |
 | `Float` | `f64` | |
 | `Json` | `serde_json::Value` | contained to `graph/scalar.rs` |
-| `FuzzyDateInt` | `FuzzyDate` newtype over `i32` | `YYYYMMDD`; `0` = unset (Option-like via `is_zero()`); conversions to `jiff::civil::date`. **jiff, not chrono** — carries Sonora's stack decision (`sonora-analysis.md` §1) |
+| `FuzzyDateInt` | `FuzzyDate` newtype over `i32` | `YYYYMMDD`; `0` = unset (Option-like via `is_zero()`); conversions to `jiff::civil::date`. **jiff, not chrono** — follows the reference stack decision (`sonora-analysis.md` §1) |
 | Enums | Rust enums + `#[serde(other)] Unknown` | AniList adds values over time; an unexpected wire value degrades instead of failing the response |
 
 ## 6. Serde strategy

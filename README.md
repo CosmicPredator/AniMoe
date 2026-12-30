@@ -47,7 +47,7 @@ AniMoe signs in through AniList's OAuth API. It needs your own AniList API appli
 | `crates/icons` | Embedded icon registry and SVG assets |
 | `crates/embed` | Build-time asset embedding helper |
 
-Design and architecture notes live in [`docs/`](docs/). The visual and architectural reference is [Sonora](https://github.com/sonorahq/sonora).
+Design and architecture notes live in [`docs/`](docs/).
 
 ## Development checks
 
@@ -55,6 +55,7 @@ Design and architecture notes live in [`docs/`](docs/). The visual and architect
 cargo fmt --all -- --check
 cargo check --workspace --all-features --all-targets
 cargo clippy --workspace --all-targets --all-features -- -D warnings
+cargo test --workspace --all-features
 ```
 
 ## License
@@ -62,3 +63,7 @@ cargo clippy --workspace --all-targets --all-features -- -D warnings
 AniMoe is free software: you can redistribute it and/or modify it under the terms of the **GNU General Public License, version 3.0 or later** (GPL-3.0-or-later). See [`LICENSE`](LICENSE) for the full license text.
 
 This program is distributed in the hope that it will be useful, but **without any warranty**; without even the implied warranty of merchantability or fitness for a particular purpose.
+
+## Special thanks
+
+Special thanks to [Sonora](https://github.com/sonorahq/sonora) and its contributors, which served as the architectural and visual reference for AniMoe.

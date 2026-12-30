@@ -17,10 +17,10 @@ Related: `docs/testing.md` (method and inventory), `docs/known-issues.md` (findi
 | Product | AniMoe (native AniList client; **not** a music player) |
 | Release name | **Foundation** |
 | Version | `0.1.0-alpha` (workspace version `0.1.0`, `publish = false`) |
-| Scope shipped | Workspace scaffold (11 crates + `embed`); design system (`ui`, Sonora-ported); GraphQL client, OAuth Authorization Code flow, rate limiter (`anilist`); SQLite persistence with quarantine (`storage`); session/state orchestration with offline restore (`state`); shell, chrome, navigation, sign-in screens (`views`); router, input, icons, embed; motion audit + cache-replay audit |
+| Scope shipped | Workspace scaffold (11 crates + `embed`); design system (`ui`, independently implemented); GraphQL client, OAuth Authorization Code flow, rate limiter (`anilist`); SQLite persistence with quarantine (`storage`); session/state orchestration with offline restore (`state`); shell, chrome, navigation, sign-in screens (`views`); router, input, icons, embed; motion audit + cache-replay audit |
 | Explicitly out of scope | All core product screens (Home, Discover, Search, Media, Profile, Library, Progress, Activity, Notifications, Settings) — placeholders pending Group B |
 | Toolchain | Rust `1.100.0` (pinned), edition 2024 |
-| GPUI | `sonorahq/gpui` fork `0.3.0` rev `863918372b0be02a0034968acaaf3ae2c1238dd0` (pinned in `Cargo.toml:14-15`, locked in `Cargo.lock`) |
+| GPUI | `sonorahq/gpui` fork `0.3.0` rev `2fb8c01ae0ab4b361ccb38728fe56141eb2a66ea` (pinned in `Cargo.toml:14-15`, locked in `Cargo.lock`) |
 
 ## 2. Verdict
 

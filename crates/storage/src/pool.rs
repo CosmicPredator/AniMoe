@@ -1,4 +1,4 @@
-//! Pooled SQLite connections with the Sonora-verified policy from
+//! Pooled SQLite connections following the policy in
 //! `docs/database-schema.md` §6.
 //!
 //! - Cap of [`Pool::CAPACITY`] (4) idle connections; checkout pops an idle

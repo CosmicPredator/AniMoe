@@ -14,10 +14,13 @@
 //! checklist: real OAuth, real typing, focus-ring visuals, toasts driven by
 //! a token near expiry.
 
+mod support;
+
 use std::borrow::Cow;
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
+use support::HeadlessAppContext;
 
 use gpui::{App, AppContext as _, WindowHandle};
 use image::RgbaImage;
@@ -795,7 +798,7 @@ fn start_destination_follows_the_session_state() {
 #[test]
 fn the_gate_stands_up_in_a_small_window() {
     fn open_small(
-        cx: &mut gpui::HeadlessAppContext,
+        cx: &mut HeadlessAppContext,
         setup: state::testkit::Setup,
     ) -> (WindowHandle<views::Root>, state::testkit::Fixture) {
         let fonts = bundled_fonts();
@@ -868,7 +871,7 @@ fn can_go_forward(app: &mut App) -> bool {
 /// task, so the very first arm can be captured before the restore applies.
 /// The fixture must be kept alive for the capture's duration.
 fn open(
-    cx: &mut gpui::HeadlessAppContext,
+    cx: &mut HeadlessAppContext,
     setup: state::testkit::Setup,
     start: router::Destination,
 ) -> (WindowHandle<views::Root>, state::testkit::Fixture) {
@@ -904,7 +907,7 @@ fn open(
 
 /// Advances the scheduler and forces one more draw, so the captured scene
 /// includes anything flushed after the last mutation.
-fn settle(cx: &mut gpui::HeadlessAppContext, handle: WindowHandle<views::Root>) {
+fn settle(cx: &mut HeadlessAppContext, handle: WindowHandle<views::Root>) {
     cx.run_until_parked();
     cx.update(|app| {
         app.update_window(handle.into(), |_, window, _| window.refresh())
@@ -915,7 +918,7 @@ fn settle(cx: &mut gpui::HeadlessAppContext, handle: WindowHandle<views::Root>) 
 
 /// Waits for the session to reach `SignedIn` (restore or sign-in) and lets
 /// the scheduler drain, so views have caught up.
-fn wait_signed_in(cx: &mut gpui::HeadlessAppContext) {
+fn wait_signed_in(cx: &mut HeadlessAppContext) {
     until(cx, "the session to sign in", |app| {
         matches!(session_state(app), SessionState::SignedIn(_))
     });
@@ -923,13 +926,13 @@ fn wait_signed_in(cx: &mut gpui::HeadlessAppContext) {
 }
 
 /// One scheduler drain after a state wait, so views have caught up.
-fn settle_after(cx: &mut gpui::HeadlessAppContext) {
+fn settle_after(cx: &mut HeadlessAppContext) {
     cx.run_until_parked();
 }
 
 /// Dispatches `action` into the window and lets the scheduler settle.
 fn dispatch(
-    cx: &mut gpui::HeadlessAppContext,
+    cx: &mut HeadlessAppContext,
     handle: WindowHandle<views::Root>,
     action: Box<dyn gpui::Action>,
 ) {
@@ -942,7 +945,7 @@ fn dispatch(
 
 /// Polls the scheduler and the wall clock until `pred` holds, failing
 /// loudly on a 5 s timeout (plan risk R4).
-fn until(cx: &mut gpui::HeadlessAppContext, what: &str, mut pred: impl FnMut(&mut App) -> bool) {
+fn until(cx: &mut HeadlessAppContext, what: &str, mut pred: impl FnMut(&mut App) -> bool) {
     let budget = std::time::Instant::now() + std::time::Duration::from_secs(5);
     loop {
         cx.run_until_parked();
@@ -958,7 +961,7 @@ fn until(cx: &mut gpui::HeadlessAppContext, what: &str, mut pred: impl FnMut(&mu
 }
 
 /// Switches the palette to Light (instant, like the appearance page does).
-fn set_light(cx: &mut gpui::HeadlessAppContext) {
+fn set_light(cx: &mut HeadlessAppContext) {
     cx.update(|app| {
         ui::Theme::set(
             ui::Look {
@@ -972,7 +975,7 @@ fn set_light(cx: &mut gpui::HeadlessAppContext) {
 }
 
 /// Switches the palette back to Dark.
-fn set_dark(cx: &mut gpui::HeadlessAppContext) {
+fn set_dark(cx: &mut HeadlessAppContext) {
     cx.update(|app| {
         ui::Theme::set(
             ui::Look {
@@ -988,7 +991,7 @@ fn set_dark(cx: &mut gpui::HeadlessAppContext) {
 /// A headless context with the real platform text system, the icon assets
 /// and the wgpu headless renderer, failing LOUDLY when the adapter is
 /// unavailable (showcase harness precedent).
-fn context() -> gpui::HeadlessAppContext {
+fn context() -> HeadlessAppContext {
     match gpui_platform::current_headless_renderer() {
         Ok(Some(_)) => {}
         Ok(None) => panic!(
@@ -1002,7 +1005,7 @@ fn context() -> gpui::HeadlessAppContext {
     }
 
     let text_system = gpui_platform::current_platform(true).text_system();
-    gpui::HeadlessAppContext::with_platform(text_system, Arc::new(icons::Assets), || {
+    HeadlessAppContext::with_platform(text_system, Arc::new(icons::Assets), || {
         gpui_platform::current_headless_renderer()
     })
 }

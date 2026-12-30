@@ -16,6 +16,7 @@
 
 mod account;
 mod activity;
+mod appearance;
 mod cache;
 mod character_details;
 mod cover;
@@ -68,11 +69,13 @@ pub use library_filter::{
 // the media model types a details page reads (`MediaFormat`, `MediaSeason`
 // and `MediaStatus` already flow through `library_filter`).
 pub use anilist::model::airing::NextAiring;
+pub use anilist::model::date::FuzzyDateInt;
 pub use anilist::model::ids::{CharacterId, ReviewId, StaffId, UserId};
 pub use anilist::model::media::{
-    CharacterEdge, CharacterImage, CharacterName, CharacterRole, ExternalLink, Media,
-    MediaRelation, MediaSource, MediaStats, MediaTag, Review, ReviewFull, ReviewMedia,
-    ScoreDistribution, StaffEdge, StaffImage, StaffName, StatusDistribution, Studio, Trailer,
+    CharacterEdge, CharacterImage, CharacterName, CharacterRole, CountryCode, ExternalLink,
+    MEDIA_GENRES, Media, MediaAdvancedQuery, MediaRelation, MediaSearchFilters, MediaSort,
+    MediaSource, MediaStats, MediaTag, Review, ReviewFull, ReviewMedia, ScoreDistribution,
+    StaffEdge, StaffImage, StaffName, StatusDistribution, Studio, Trailer,
 };
 // The character/staff page vocabulary: summaries, detail models with their
 // credits, the two details stores and their lifecycles.
@@ -109,7 +112,7 @@ pub use anilist::model::ids::ActivityId;
 pub use anilist::model::notify::{Notification, NotificationKind};
 pub use notifications::{
     FeedState, NOTIFICATION_POLL, NotificationPrefs, Notifications, NotificationsEvent, POPUP_CAP,
-    notification_summary,
+    notification_heading, notification_summary,
 };
 // The Home page's trending shelf: the store and the lifecycle its section reads.
 pub use trending::{Trending, TrendingState};
@@ -143,6 +146,11 @@ pub use tracker::{
 pub use start_page::{StartPage, StartPageStore};
 // The font preference the Appearance pane's picker writes and the shell reads.
 pub use fonts::{FontPrefs, FontStore};
+// The persisted window appearance the Settings pane writes and the shell applies at launch.
+pub use appearance::{
+    AppearancePace, AppearancePrefs, AppearanceRounding, AppearanceRows, AppearanceStillness,
+    AppearanceStore, AppearanceTheme, AppearanceTint,
+};
 // The system-tray vocabulary the app shell and the Settings pane read: the
 // persisted "close to tray" preference and the now-playing label the tray's
 // menu shares with the tracker chip.
@@ -188,6 +196,9 @@ pub struct AniListApp {
     /// The UI font family and custom font file preference, loaded from
     /// storage at start-up and written back by the Settings pane.
     pub fonts: Entity<FontStore>,
+    /// The persisted window appearance, loaded synchronously at start-up so
+    /// the first frame wears the saved theme.
+    pub appearance: Entity<AppearanceStore>,
     /// The app's data directory, handed in at init (see [`StateDeps`]).
     pub data_dir: std::path::PathBuf,
 }
@@ -281,6 +292,10 @@ pub fn init(cx: &mut App, deps: StateDeps) {
     // The font preference loads in the background; a saved custom font file
     // is registered before the store publishes its family.
     let fonts = cx.new(|cx| fonts::FontStore::new(deps.io.clone(), deps.db.clone(), cx));
+    // The appearance is read synchronously so the first frame starts in the
+    // saved theme instead of flashing the default.
+    let appearance =
+        cx.new(|cx| appearance::AppearanceStore::new(deps.io.clone(), deps.db.clone(), cx));
     let data_dir = deps.data_dir.clone();
     cx.set_global(AniListApp {
         io: deps.io,
@@ -297,6 +312,7 @@ pub fn init(cx: &mut App, deps: StateDeps) {
         start_page,
         tray_settings,
         fonts,
+        appearance,
         data_dir,
     });
     // The notifications store is built eagerly, not on the title bar's first

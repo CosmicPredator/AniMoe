@@ -104,7 +104,6 @@ pub enum SettingsPage {
     General,
     Appearance,
     Accounts,
-    Sync,
     Tracking,
     Keybinds,
     Storage,
@@ -112,11 +111,10 @@ pub enum SettingsPage {
 }
 
 impl SettingsPage {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 7] = [
         Self::General,
         Self::Appearance,
         Self::Accounts,
-        Self::Sync,
         Self::Tracking,
         Self::Keybinds,
         Self::Storage,
@@ -128,7 +126,6 @@ impl SettingsPage {
             Self::General => "general",
             Self::Appearance => "appearance",
             Self::Accounts => "accounts",
-            Self::Sync => "sync",
             Self::Tracking => "tracking",
             Self::Keybinds => "keybinds",
             Self::Storage => "storage",
@@ -142,7 +139,6 @@ impl SettingsPage {
             Self::General => "General",
             Self::Appearance => "Appearance",
             Self::Accounts => "Accounts",
-            Self::Sync => "Sync",
             Self::Tracking => "Tracking",
             Self::Keybinds => "Keybinds",
             Self::Storage => "Storage",
@@ -156,7 +152,6 @@ impl SettingsPage {
             Self::General => "icons/settings.svg",
             Self::Appearance => "icons/sliders-horizontal.svg",
             Self::Accounts => "icons/circle-user-round.svg",
-            Self::Sync => "icons/arrow-right-left.svg",
             Self::Tracking => "icons/play.svg",
             Self::Keybinds => "icons/keyboard.svg",
             Self::Storage => "icons/folder.svg",

@@ -9,8 +9,8 @@ use std::ops::Range;
 
 use gpui::prelude::*;
 use gpui::{
-    App, Bounds, BoxShadow, ClipboardItem, Context, CursorStyle, EntityInputHandler, FocusHandle,
-    Focusable, KeyDownEvent, MouseButton, MouseDownEvent, MouseUpEvent, Pixels, Point,
+    App, Bounds, BoxShadow, ClipboardItem, ClipboardKind, Context, CursorStyle, EntityInputHandler,
+    FocusHandle, Focusable, KeyDownEvent, MouseButton, MouseDownEvent, MouseUpEvent, Pixels, Point,
     SharedString, UTF16Selection, Window, div, point, size,
 };
 
@@ -227,7 +227,10 @@ impl TextArea {
         if range.is_empty() {
             return false;
         }
-        cx.write_to_clipboard(ClipboardItem::new_string(self.content[range].to_owned()));
+        cx.write_clipboard(
+            ClipboardKind::Standard,
+            ClipboardItem::new_string(self.content[range].to_owned()),
+        );
         true
     }
 
@@ -243,7 +246,10 @@ impl TextArea {
 
     /// Pastes the clipboard over the selection, keeping its line breaks.
     fn paste(&mut self, _: &Paste, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(pasted) = cx.read_from_clipboard().and_then(|item| item.text()) else {
+        let Some(pasted) = cx
+            .read_clipboard(ClipboardKind::Standard)
+            .and_then(|item| item.text())
+        else {
             return;
         };
         let pasted = pasted.replace("\r\n", "\n").replace('\r', "\n");

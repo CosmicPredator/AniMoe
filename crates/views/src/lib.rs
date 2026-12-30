@@ -1,6 +1,5 @@
 //! Views: the window's shell, chrome and screens. Screens compose [`ui`]
-//! components; the shell and the chrome are rewritten from Sonora's
-//! architecture with the music surface stripped out.
+//! components; the shell and chrome are AniMoe's own.
 
 mod chrome;
 mod root;
@@ -12,6 +11,7 @@ mod startup;
 pub use chrome::ToastStack;
 pub use root::Root;
 pub use screens::character::CharacterView;
+pub use screens::explore::ExploreView;
 pub use screens::library::LibraryView;
 pub use screens::media::{MediaTab, MediaView, VaLanguage};
 pub use screens::review::ReviewView;

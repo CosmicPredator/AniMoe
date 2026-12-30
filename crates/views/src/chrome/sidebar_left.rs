@@ -7,10 +7,9 @@ use gpui::{
     Render, ScrollHandle, SharedString, Window, canvas, div, px,
 };
 use router::{Destination, MediaKind, Navigation, NavigationEvent, navigate};
-use state::{Session, SessionState};
 use ui::{ActiveTheme as _, Button, Menu, MenuItem, Popup, SNUG, Scroller, Shield, snapped};
 
-use crate::chrome::{BORDER, SidebarResize, cap, section_label};
+use crate::chrome::{BORDER, SidebarResize, cap};
 
 /// The widths of a full sidebar: the minimum the rows keep, the width it starts at, and the
 /// maximum a wide window offers.
@@ -19,22 +18,10 @@ const DEFAULT_WIDTH: Pixels = px(200.);
 const MAX_WIDTH: Pixels = px(400.);
 /// How far the scrollbar's thumb stands in from the sidebar's edge.
 const BAR_INSET: Pixels = px(2.);
-/// The side padding of a navigation row, which the section headings line up with. It matches
-/// the regular `ui::Button`.
-const ROW_INSET: Pixels = px(12.);
 /// The rail's side padding, in rem.
 const RAIL_INSET: f32 = 0.5;
 /// How wide the grip that drags the sidebar's edge is.
 const GRIP: Pixels = px(6.);
-
-/// What a navigation row does when it is used.
-#[derive(Clone)]
-enum RowAction {
-    /// Opens the page a destination stands for.
-    Go(Destination),
-    /// Signs the session out.
-    SignOut,
-}
 
 /// One destination of the navigation rows.
 struct Row {
@@ -42,7 +29,8 @@ struct Row {
     /// The English text of the row.
     label: &'static str,
     icon: &'static str,
-    action: RowAction,
+    /// The page the row opens.
+    destination: Destination,
 }
 
 fn home() -> Vec<Row> {
@@ -50,7 +38,7 @@ fn home() -> Vec<Row> {
         id: "nav-home",
         label: "Home",
         icon: "icons/house.svg",
-        action: RowAction::Go(Destination::Home),
+        destination: Destination::Home,
     }]
 }
 
@@ -59,7 +47,7 @@ fn explore() -> Vec<Row> {
         id: "nav-explore",
         label: "Explore",
         icon: "icons/sparkles.svg",
-        action: RowAction::Go(Destination::Discover(MediaKind::Anime)),
+        destination: Destination::Discover(MediaKind::Anime),
     }]
 }
 
@@ -67,30 +55,23 @@ fn lists() -> Vec<Row> {
     vec![
         Row {
             id: "nav-library-anime",
-            label: "Anime Library",
+            label: "Anime",
             icon: "icons/layout-grid.svg",
-            action: RowAction::Go(Destination::Library(
-                MediaKind::Anime,
-                router::LibraryTab::Current,
-            )),
+            destination: Destination::Library(MediaKind::Anime, router::LibraryTab::Current),
         },
         Row {
             id: "nav-library-manga",
-            label: "Manga Library",
+            label: "Manga",
             icon: "icons/list.svg",
-            action: RowAction::Go(Destination::Library(
-                MediaKind::Manga,
-                router::LibraryTab::Current,
-            )),
+            destination: Destination::Library(MediaKind::Manga, router::LibraryTab::Current),
         },
     ]
 }
 
-/// The left sidebar: the navigation sections as a full panel, and the icon rail it folds onto.
+/// The left sidebar: the navigation items as a full panel, and the icon rail it folds onto.
 /// The rail is the same rows with their labels folded away, crossfading through the fold.
 pub(crate) struct SidebarLeft {
     trail: Entity<Navigation>,
-    session: Entity<Session>,
     /// The width of a full sidebar, starting at [`DEFAULT_WIDTH`].
     width: Pixels,
     /// The saved open state.
@@ -126,13 +107,8 @@ impl SidebarLeft {
             cx.notify();
         })
         .detach();
-        // The bottom rows answer the session: the sign out row comes and goes with it.
-        let session = Session::global(cx);
-        cx.observe(&session, |_, _, cx| cx.notify()).detach();
-
         Self {
             trail,
-            session,
             width: DEFAULT_WIDTH,
             open: true,
             rail: false,
@@ -151,32 +127,23 @@ impl SidebarLeft {
         self.forced.unwrap_or(self.open && !self.cramped)
     }
 
-    /// The account rows at the bottom: the profile and the settings, and the sign out once a
-    /// session is in.
-    fn bottom(&self, cx: &App) -> Vec<Row> {
-        let mut rows = vec![
+    /// The account rows pinned to the sidebar's foot: Profile and Settings. Sign
+    /// out lives inside Settings' Accounts pane.
+    fn bottom(&self) -> Vec<Row> {
+        vec![
             Row {
                 id: "nav-profile",
                 label: "Profile",
                 icon: "icons/circle-user-round.svg",
-                action: RowAction::Go(Destination::Profile("me".into())),
+                destination: Destination::Profile("me".into()),
             },
             Row {
                 id: "nav-settings",
                 label: "Settings",
                 icon: "icons/settings.svg",
-                action: RowAction::Go(Destination::Settings(router::SettingsPage::General)),
+                destination: Destination::Settings(router::SettingsPage::General),
             },
-        ];
-        if matches!(self.session.read(cx).state(), SessionState::SignedIn(_)) {
-            rows.push(Row {
-                id: "nav-sign-out",
-                label: "Sign Out",
-                icon: "icons/log-out.svg",
-                action: RowAction::SignOut,
-            });
-        }
-        rows
+        ]
     }
 
     pub fn overlays(&self) -> bool {
@@ -306,13 +273,8 @@ impl SidebarLeft {
     /// click on a row that opens a page opens its context menu.
     fn row(&self, row: &Row, folded: bool, cx: &Context<Self>) -> AnyElement {
         let theme = *cx.theme();
-        let destination = match &row.action {
-            RowAction::Go(destination) => Some(destination),
-            RowAction::SignOut => None,
-        };
-        let active = destination
-            .map(|destination| self.trail.read(cx).current().same_section(destination))
-            .unwrap_or(false);
+        let destination = &row.destination;
+        let active = self.trail.read(cx).current().same_section(destination);
         let label = row.label;
         let mut button = Button::new(SharedString::from(format!("sidebar-{}", row.id)))
             .ghost()
@@ -320,7 +282,7 @@ impl SidebarLeft {
             .tint(theme.muted_foreground)
             .lit(active, theme.sidebar_accent)
             .justify_start();
-        if let Some(destination) = destination {
+        {
             let destination = destination.clone();
             button = button.on_mouse_down(
                 MouseButton::Right,
@@ -329,54 +291,12 @@ impl SidebarLeft {
                 }),
             );
         }
-        let action = row.action.clone();
-        let session = self.session.clone();
-        let button = button.on_click(move |_, _, cx| match &action {
-            RowAction::Go(destination) => navigate(destination.clone(), cx),
-            RowAction::SignOut => session.update(cx, |session, cx| session.sign_out(cx)),
-        });
+        let destination = row.destination.clone();
+        let button = button.on_click(move |_, _, cx| navigate(destination.clone(), cx));
         match folded {
             true => button.tooltip(row.label).self_center().into_any_element(),
             false => button.label(row.label).name(row.label).into_any_element(),
         }
-    }
-
-    /// A heading over a group of entries, starting where the glyphs of the rows below it start.
-    fn section(&self, name: &'static str, cx: &App) -> AnyElement {
-        section_label(name, cx)
-            .h(cx.theme().metrics.control_small)
-            .items_center()
-            .pl(ROW_INSET)
-            .mt(cx.theme().metrics.pad)
-            .into_any_element()
-    }
-
-    /// A rule between two groups on the rail, where there is no room for a heading.
-    fn divider(&self, cx: &App) -> AnyElement {
-        div()
-            .h(BORDER)
-            .mx_2()
-            .my_1()
-            .bg(cx.theme().sidebar_border)
-            .into_any_element()
-    }
-
-    /// The rows of one section, under its heading in the full sidebar and under a rule on the
-    /// rail.
-    fn group(
-        &self,
-        name: &'static str,
-        rows: &[Row],
-        folded: bool,
-        cx: &Context<Self>,
-    ) -> Vec<AnyElement> {
-        let mut elements = Vec::new();
-        match folded {
-            true => elements.push(self.divider(cx)),
-            false => elements.push(self.section(name, cx)),
-        }
-        elements.extend(rows.iter().map(|row| self.row(row, folded, cx)));
-        elements
     }
 
     /// Opens the row's context menu at `position`.
@@ -420,10 +340,21 @@ impl Render for SidebarLeft {
         let theme = *cx.theme();
 
         let folded = self.folded();
-        let mut rows = self.group("Browse", &home(), folded, cx);
-        rows.extend(self.group("Explore", &explore(), folded, cx));
-        rows.extend(self.group("My Lists", &lists(), folded, cx));
-        rows.extend(self.group("Settings", &self.bottom(cx), folded, cx));
+        let rows: Vec<AnyElement> = home()
+            .into_iter()
+            .chain(explore())
+            .chain(lists())
+            .map(|row| self.row(&row, folded, cx))
+            .collect();
+        let bottom_rows: Vec<AnyElement> = self
+            .bottom()
+            .iter()
+            .map(|row| self.row(row, folded, cx))
+            .collect();
+        let side_pad = match folded {
+            true => window.rem_size() * RAIL_INSET + (self.breadth() - self.rail_width) / 2.,
+            false => window.rem_size() * 0.75,
+        };
 
         let overlaid = self.overlays();
         self.scrollbar
@@ -441,6 +372,8 @@ impl Render for SidebarLeft {
             .id("sidebar-left")
             .role(Role::Navigation)
             .relative()
+            .flex()
+            .flex_col()
             .h_full()
             .flex_none()
             .w(self.breadth())
@@ -479,21 +412,31 @@ impl Render for SidebarLeft {
                                 .id("sidebar-navigation")
                                 .flex()
                                 .flex_col()
+                                .gap(theme.metrics.pad / 2.)
                                 .w_full()
                                 // The first row keeps a little clear of the title bar.
                                 .pt(theme.metrics.pad)
                                 // Leave the last row somewhere to go, clear of the button that
                                 // floats over the bottom.
                                 .pb(ui::perch_room(cx))
-                                .map(|column| match folded {
-                                    true => column.px(window.rem_size() * RAIL_INSET
-                                        + (self.breadth() - self.rail_width) / 2.),
-                                    false => column.px_3(),
-                                })
+                                .px(side_pad)
                                 .when(opacity < 1., |column| column.opacity(opacity))
                                 .children(rows),
                         ),
                 ),
+            )
+            .child(
+                // Profile and Settings stay pinned to the foot of the sidebar.
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_none()
+                    .gap(theme.metrics.pad / 2.)
+                    .w_full()
+                    .px(side_pad)
+                    .pb(theme.metrics.pad)
+                    .when(opacity < 1., |column| column.opacity(opacity))
+                    .children(bottom_rows),
             )
             .child(
                 // The edge grip that drags the sidebar wider and narrower. A drag past the rail
