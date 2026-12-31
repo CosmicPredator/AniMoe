@@ -9,7 +9,7 @@ url="https://github.com/CosmicPredator/AniMoe"
 license=('GPL-3.0-or-later')
 provides=('animoe')
 conflicts=('animoe')
-depends=('fontconfig' 'freetype2' 'libxkbcommon' 'libx11' 'libxcb' 'libxcursor' 'libxi' 'libxrandr' 'libglvnd' 'wayland' 'hicolor-icon-theme' 'desktop-file-utils')
+depends=('fontconfig' 'freetype2' 'libxkbcommon' 'libxkbcommon-x11' 'libx11' 'libxcb' 'libxcursor' 'libxi' 'libxrandr' 'libglvnd' 'wayland' 'hicolor-icon-theme' 'desktop-file-utils')
 options=('!strip')
 
 _tag='__TAG__'

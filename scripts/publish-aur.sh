@@ -49,6 +49,7 @@ pkgbase = animoe-bin
 	depends = fontconfig
 	depends = freetype2
 	depends = libxkbcommon
+	depends = libxkbcommon-x11
 	depends = libx11
 	depends = libxcb
 	depends = libxcursor

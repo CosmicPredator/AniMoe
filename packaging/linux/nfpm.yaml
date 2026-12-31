@@ -46,6 +46,7 @@ overrides:
       - libfontconfig1
       - libfreetype6
       - libxkbcommon0
+      - libxkbcommon-x11-0
       - libwayland-client0
       - libx11-6
       - libxcb1
@@ -63,6 +64,7 @@ overrides:
       - fontconfig
       - freetype
       - libxkbcommon
+      - libxkbcommon-x11
       - libwayland-client
       - libX11
       - libxcb
