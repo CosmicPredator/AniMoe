@@ -114,7 +114,7 @@ async fn user_feed_sends_user_id() {
         body["query"]
             .as_str()
             .unwrap()
-            .contains("activities(userId: $userId, sort: [ID_DESC])"),
+            .contains("activities(userId: $userId, isFollowing: $isFollowing, sort: [ID_DESC])"),
         "feed uses Page.activities"
     );
 }
