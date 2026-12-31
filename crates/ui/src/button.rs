@@ -683,10 +683,15 @@ impl RenderOnce for Button {
                 (slot, shown)
             })
         });
+        let touch = crate::layout::compact(window);
         let (height, padding, gap) = match (small, large) {
             (true, _) => (theme.metrics.control_small, SMALL_INSET, px(4.)),
             (false, true) => (theme.metrics.field, LARGE_INSET, LARGE_GAP),
             (false, false) => (theme.metrics.control, INSET, GAP),
+        };
+        let height = match touch {
+            true => height.max(crate::layout::TOUCH),
+            false => height,
         };
         let weight = large.then_some(FontWeight::MEDIUM);
         let (hover, active) = match interactive {
@@ -862,6 +867,9 @@ impl RenderOnce for Button {
             .justify_center()
             .gap(gap)
             .h(height)
+            .when(touch, |this| {
+                this.min_w(crate::layout::TOUCH).min_h(crate::layout::TOUCH)
+            })
             .px(padding)
             .rounded(radius)
             // Mid-resize the box is narrower or wider than what it holds, so the content keeps

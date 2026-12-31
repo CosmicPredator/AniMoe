@@ -7,7 +7,10 @@ use state::{
     AppearanceStore, AppearanceTheme, AppearanceTint,
 };
 use ui::motion::{Pace, Stillness, apply};
-use ui::{Look, MAX_FONT, MIN_FONT, Rounding, RowSize, Theme, ThemeKind, ThemeOverrides};
+use ui::{
+    Look, MAX_FONT, MAX_SCALE, MIN_FONT, MIN_SCALE, Rounding, RowSize, Theme, ThemeKind,
+    ThemeOverrides,
+};
 
 use crate::chrome::Chrome;
 
@@ -82,6 +85,7 @@ pub struct Appearance {
     tint: Tint,
     stillness: Stillness,
     pace: Pace,
+    scale: f32,
 }
 
 impl Appearance {
@@ -120,6 +124,7 @@ impl Appearance {
             AppearancePace::Base => Pace::Base,
             AppearancePace::Quick => Pace::Quick,
         };
+        let scale = saved.scale.clamp(MIN_SCALE, MAX_SCALE);
         let overrides = ThemeOverrides::default();
         Chrome::set_rounding(look.rounding, cx);
         Theme::set(look, &overrides, cx);
@@ -130,6 +135,7 @@ impl Appearance {
             tint,
             stillness,
             pace,
+            scale,
         }
     }
 
@@ -151,6 +157,10 @@ impl Appearance {
 
     pub fn pace(&self) -> Pace {
         self.pace
+    }
+
+    pub fn scale(&self) -> f32 {
+        self.scale
     }
 
     pub fn set_kind(&mut self, kind: ThemeKind, cx: &mut Context<Self>) {
@@ -204,6 +214,18 @@ impl Appearance {
         self.look.font = font;
         self.resize(cx);
         self.persist(cx);
+    }
+
+    pub fn set_scale(&mut self, scale: f32, cx: &mut Context<Self>) {
+        let scale =
+            ((scale.clamp(MIN_SCALE, MAX_SCALE) * 100.).round() / 100.).clamp(MIN_SCALE, MAX_SCALE);
+        if self.scale == scale {
+            return;
+        }
+        self.scale = scale;
+        self.persist(cx);
+        cx.refresh_windows();
+        cx.notify();
     }
 
     pub fn set_tint(&mut self, tint: Tint, cx: &mut Context<Self>) {
@@ -263,6 +285,7 @@ impl Appearance {
                 RowSize::Spacious => AppearanceRows::Spacious,
             },
             font: self.look.font,
+            scale: self.scale,
             tint: self.tint.saved(),
             stillness: match self.stillness {
                 Stillness::System => AppearanceStillness::System,

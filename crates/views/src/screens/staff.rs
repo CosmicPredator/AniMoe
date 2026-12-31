@@ -339,8 +339,10 @@ impl StaffView {
         title_column =
             title_column.child(div().flex().flex_wrap().items_center().gap(pad).child(site));
 
+        let touch = ui::compact_app(cx);
         div()
             .flex()
+            .when_else(touch, |row| row.flex_col(), |row| row.flex_row())
             .items_start()
             .w_full()
             .min_w_0()
@@ -354,7 +356,7 @@ impl StaffView {
                     .fallback(icons::path("icons/user.svg"))
                     .flex_none(),
             )
-            .child(title_column)
+            .child(title_column.when(touch, |col| col.w_full()))
             .into_any_element()
     }
 
@@ -425,7 +427,10 @@ impl StaffView {
             .child(
                 div()
                     .grid()
-                    .grid_cols(2)
+                    .grid_cols(match ui::compact_app(cx) {
+                        true => 1,
+                        false => 2,
+                    })
                     .w_full()
                     .min_w_0()
                     .gap(pad * 2.)

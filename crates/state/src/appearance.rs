@@ -16,6 +16,7 @@ const THEME_KEY: &str = "appearance.theme";
 const ROUNDING_KEY: &str = "appearance.rounding";
 const ROWS_KEY: &str = "appearance.rows";
 const FONT_KEY: &str = "appearance.font";
+const SCALE_KEY: &str = "appearance.scale";
 const TINT_KEY: &str = "appearance.tint";
 const STILLNESS_KEY: &str = "appearance.stillness";
 const PACE_KEY: &str = "appearance.pace";
@@ -189,6 +190,7 @@ pub struct AppearancePrefs {
     pub rounding: AppearanceRounding,
     pub rows: AppearanceRows,
     pub font: f32,
+    pub scale: f32,
     pub tint: AppearanceTint,
     pub stillness: AppearanceStillness,
     pub pace: AppearancePace,
@@ -201,6 +203,7 @@ impl Default for AppearancePrefs {
             rounding: AppearanceRounding::default(),
             rows: AppearanceRows::default(),
             font: 14.,
+            scale: 1.,
             tint: AppearanceTint::default(),
             stillness: AppearanceStillness::default(),
             pace: AppearancePace::default(),
@@ -249,6 +252,7 @@ impl AppearanceStore {
             (ROUNDING_KEY, self.prefs.rounding.token().to_owned()),
             (ROWS_KEY, self.prefs.rows.token().to_owned()),
             (FONT_KEY, self.prefs.font.to_string()),
+            (SCALE_KEY, self.prefs.scale.to_string()),
             (TINT_KEY, self.prefs.tint.token().to_owned()),
             (STILLNESS_KEY, self.prefs.stillness.token().to_owned()),
             (PACE_KEY, self.prefs.pace.token().to_owned()),
@@ -277,11 +281,16 @@ fn load(db: &Database) -> AppearancePrefs {
         .and_then(|text| text.parse::<f32>().ok())
         .filter(|font| font.is_finite() && *font > 0.)
         .unwrap_or(defaults.font);
+    let scale = get(SCALE_KEY)
+        .and_then(|text| text.parse::<f32>().ok())
+        .filter(|scale| scale.is_finite() && *scale > 0.)
+        .unwrap_or(defaults.scale);
     AppearancePrefs {
         theme: AppearanceTheme::parse(get(THEME_KEY).as_deref()),
         rounding: AppearanceRounding::parse(get(ROUNDING_KEY).as_deref()),
         rows: AppearanceRows::parse(get(ROWS_KEY).as_deref()),
         font,
+        scale,
         tint: AppearanceTint::parse(get(TINT_KEY).as_deref()),
         stillness: AppearanceStillness::parse(get(STILLNESS_KEY).as_deref()),
         pace: AppearancePace::parse(get(PACE_KEY).as_deref()),

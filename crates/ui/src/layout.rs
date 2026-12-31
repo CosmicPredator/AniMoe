@@ -1,4 +1,4 @@
-use gpui::{Pixels, px};
+use gpui::{App, Global, Pixels, Window, px};
 
 pub const ALWAYS: Pixels = Pixels::ZERO;
 pub const SNUG: Pixels = px(420.);
@@ -6,6 +6,46 @@ pub const ROOMY: Pixels = px(620.);
 pub const WIDE: Pixels = px(740.);
 pub const VAST: Pixels = px(1180.);
 pub const GRAND: Pixels = px(1440.);
+
+/// Below this logical window width the shell switches to its compact,
+/// single-column layout, regardless of the operating system.
+pub const COMPACT_WIDTH: Pixels = px(600.);
+
+/// The smallest touch target on a compact layout.
+pub const TOUCH: Pixels = px(48.);
+
+/// Whether a window is narrow enough for the compact layout. Driven by the
+/// current window width, never by the target OS.
+pub fn compact(window: &Window) -> bool {
+    window.viewport_size().width < COMPACT_WIDTH
+}
+
+/// Width-based form for call sites that only hold a measured content width.
+pub fn compact_width(width: Pixels) -> bool {
+    width < COMPACT_WIDTH
+}
+
+/// The compact state of the current window, published by the shell each
+/// frame so helpers that only receive an `App`/`Context` can follow the same
+/// width choice.
+#[derive(Clone, Copy, Default)]
+struct CompactLayout(bool);
+
+impl Global for CompactLayout {}
+
+/// Records whether the window being rendered is compact.
+pub fn publish_compact(window: &Window, cx: &mut App) {
+    let next = compact(window);
+    if cx.try_global::<CompactLayout>().map(|layout| layout.0) != Some(next) {
+        cx.set_global(CompactLayout(next));
+    }
+}
+
+/// Whether the last rendered window is below the compact breakpoint.
+pub fn compact_app(cx: &App) -> bool {
+    cx.try_global::<CompactLayout>()
+        .is_some_and(|layout| layout.0)
+}
 
 pub const MIN_CONTENT: Pixels = px(200.);
 

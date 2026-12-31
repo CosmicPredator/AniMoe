@@ -50,8 +50,7 @@ use super::library_filter::{country_label, format_label, season_label, status_la
 /// for narrow windows — the same arithmetic the library page runs.
 fn content_width(window: &mut Window, cx: &App) -> Pixels {
     let theme = *cx.theme();
-    let sides = Chrome::sides(theme.metrics.pad, window, cx);
-    (Chrome::page(window, cx) - sides.left - sides.right).max(theme.metrics.poster * 2.)
+    (Chrome::page(window, cx) - theme.metrics.pad * 2.).max(theme.metrics.poster * 2.)
 }
 
 /// How wide a tile in a shelf stands: a share of the poster token, so every
@@ -530,6 +529,11 @@ impl MediaView {
         let banner_w = content_w;
         let banner_h = theme.metrics.banner_height;
         let tint = banner_fallback(media, &theme);
+        let touch = ui::compact_app(cx);
+        let banner_h = match touch {
+            true => banner_h.min(px(150.)),
+            false => banner_h,
+        };
 
         let banner = match banner_url(media) {
             Some(url) => Artwork::new(Some(url))
@@ -577,9 +581,13 @@ impl MediaView {
             .child(
                 div()
                     .flex()
-                    .items_start()
+                    .when_else(touch, |row| row.flex_col(), |row| row.flex_row())
+                    .when_else(
+                        touch,
+                        |row| row.items_start().px(pad),
+                        |row| row.items_start().px(pad * 2.),
+                    )
                     .w_full()
-                    .px(pad * 2.)
                     .pt(pad)
                     .min_w_0()
                     .gap(pad * 2.)
@@ -599,6 +607,7 @@ impl MediaView {
                             .flex()
                             .flex_col()
                             .flex_1()
+                            .when(touch, |col| col.w_full())
                             .items_start()
                             .min_w_0()
                             .gap(pad)
@@ -1823,7 +1832,10 @@ fn metadata_section(media: &Media, cx: &App) -> Option<AnyElement> {
 
     let grid = div()
         .grid()
-        .grid_cols(2)
+        .grid_cols(match ui::compact_app(cx) {
+            true => 1,
+            false => 2,
+        })
         .gap_x(pad * 3.)
         .gap_y(pad)
         .min_w_0()
@@ -2177,7 +2189,10 @@ impl MediaView {
         let grid = |count: usize| {
             div()
                 .grid()
-                .grid_cols(2)
+                .grid_cols(match ui::compact_app(cx) {
+                    true => 1,
+                    false => 2,
+                })
                 .gap_x(pad * 3.)
                 .gap_y(pad)
                 .children((0..count).map(|_| Skeleton::new().w_full().h(theme.text(Text::Small))))
@@ -2186,7 +2201,10 @@ impl MediaView {
             let thumb = theme.metrics.control * 2.;
             div()
                 .grid()
-                .grid_cols(2)
+                .grid_cols(match ui::compact_app(cx) {
+                    true => 1,
+                    false => 2,
+                })
                 .gap(pad * 2.)
                 .children((0..count).map(|_| {
                     div()

@@ -407,7 +407,10 @@ pub(crate) fn columns(groups: Vec<AnyElement>, cx: &App) -> AnyElement {
     let theme = *cx.theme();
     div()
         .grid()
-        .grid_cols(2)
+        .grid_cols(match ui::compact_app(cx) {
+            true => 1,
+            false => 2,
+        })
         .gap(theme.metrics.pad)
         .children(groups)
         .into_any_element()

@@ -14,6 +14,15 @@ use ui::{ActiveTheme as _, MIN_CONTENT, Rounding};
 
 /// The width a page takes out of a content area of `content`. A page stops at the theme's page
 /// metric and centres what is left of the content area around itself.
+/// The title bar's height: the desktop metric normally, and a full touch
+/// target on the compact layout.
+pub(crate) fn title_bar_height(window: &Window, cx: &App) -> Pixels {
+    match ui::compact(window) {
+        true => ui::TOUCH,
+        false => ui::snapped(cx.theme().metrics.title_bar, window),
+    }
+}
+
 pub(crate) fn page_fit(content: Pixels, page: Pixels) -> Pixels {
     content.min(page)
 }

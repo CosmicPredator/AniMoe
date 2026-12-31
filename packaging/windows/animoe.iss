@@ -1,8 +1,8 @@
 ; Inno Setup script for AniMoe.
-; Build with: ISCC.exe animoe.iss /DAppVersion=0.1.0 /DArch=x64 /DSourceExe=<path> /DOutputDir=<dir>
+; Build with: ISCC.exe animoe.iss /DAppVersion=0.1.1 /DArch=x64 /DSourceExe=<path> /DOutputDir=<dir>
 
 #ifndef AppVersion
-  #define AppVersion "0.1.0"
+  #define AppVersion "0.1.1"
 #endif
 #ifndef Arch
   #define Arch "x64"

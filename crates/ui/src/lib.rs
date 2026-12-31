@@ -94,7 +94,10 @@ pub use input::{
 };
 pub use kbd::Kbd;
 pub use label::{Faint, Label, SpokenLabel, Tails};
-pub use layout::{ALWAYS, GRAND, MIN_CONTENT, ROOMY, Room, SNUG, Steady, VAST, WIDE};
+pub use layout::{
+    ALWAYS, COMPACT_WIDTH, GRAND, MIN_CONTENT, ROOMY, Room, SNUG, Steady, TOUCH, VAST, WIDE,
+    compact, compact_app, compact_width, publish_compact,
+};
 pub use linger::{Linger, lingers};
 // `long_press.rs` owns only `pub(crate) LongPress`; it exports no `Held`, so there is no
 // collision with `hold::Held` and no rename line is needed.

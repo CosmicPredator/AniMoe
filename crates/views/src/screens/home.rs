@@ -1,11 +1,9 @@
 //! The Home screen: the signed-in dashboard. A frosted header bar that the
-//! page scrolls under — the greeting and the day — then the two-column band
-//! of Your activity (the feed's Following and Global slices over a bounded
-//! pane that loads the next page as its scroller nears the bottom) beside
-//! Quick update (the smaller-card grid with one-tap steppers),
-//! the entries that air next on a horizontal timeline rail, AniList's trending
-//! shelf, and the recently touched shelf last — one centred, scrolling column
-//! of sections.
+//! page scrolls under — the greeting and the day — then two columns: Your
+//! activity fills the left column (the feed's Following and Global slices
+//! over a pane that loads the next page as its scroller nears the bottom),
+//! while Quick update, AniList's trending shelf, and the recently touched
+//! shelf stack in the right. Narrow windows stack everything in one column.
 //!
 //! The screen holds no collection data of its own: it reads both kinds'
 //! [`Library`] entities (loaded eagerly at sign-in), the [`ActivityFeed`]
@@ -21,9 +19,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use gpui::accesskit::Role;
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, ClickEvent, Context, ElementId, Entity, FocusHandle, Focusable, FontWeight,
-    IntoElement, MouseButton, Pixels, Render, ScrollDelta, ScrollEvent, ScrollHandle, SharedString,
-    TextAlign, Window, div, linear_color_stop, linear_gradient, px, relative,
+    Anchor, AnchoredPositionMode, AnyElement, App, ClickEvent, Context, ElementId, Entity,
+    FocusHandle, Focusable, FontWeight, IntoElement, MouseButton, Pixels, Render, ScrollDelta,
+    ScrollEvent, ScrollHandle, SharedString, TextAlign, Window, anchored, deferred, div, point, px,
+    relative,
 };
 use router::{Destination, LibraryTab, MediaKind, navigate};
 use state::{
@@ -32,7 +31,7 @@ use state::{
     TrendingState, display_title, title_language,
 };
 use ui::{
-    ActiveTheme as _, Artwork, Avatar, Button, Glass as _, Glide, Glow, Glowing as _, HoverFade,
+    ActiveTheme as _, Artwork, Avatar, Button, Glass as _, Glow, Glowing as _, HoverFade,
     IconButton, LEADING, Label, Motion, POSTER_RATIO, PRESS_SCALE_CARD, Pressing as _, Room,
     Scrollbar, Scroller, Skeleton, Spinner, TabBar, Text, Vacancy, blurring, glow_fill, scrolled,
     tabular,
@@ -41,7 +40,8 @@ use ui::{
 use crate::LibraryView;
 use crate::ToastStack;
 use crate::chrome::Chrome;
-use crate::shared::activity_row::{ContentMode, near_bottom, request_more};
+use crate::shared::activity_row::{near_bottom, request_more};
+use crate::shared::date::timezone_offset;
 use crate::shared::media_card::{MediaCard, Step, step_control_sized};
 use crate::shared::status::Status;
 
@@ -51,18 +51,13 @@ const SHELF_SHOWN: usize = 10;
 const AVATAR_FALLBACK: &str = "icons/user-round.svg";
 const LOST_ICON: &str = "icons/wifi-off.svg";
 const ACTIVITY_ICON: &str = "icons/message-circle.svg";
-/// The timeline's rail thickness, in the 1–2 px band a hairline reads as.
-const RAIL_THICKNESS: Pixels = px(2.);
-
 pub struct HomeView {
     toasts: Entity<ToastStack>,
     session: Entity<Session>,
     trending: Entity<Trending>,
     activity: Entity<ActivityFeed>,
-    bar: Entity<Scrollbar>,
-    /// The timeline strip's sideways scroll: the handle the row glides with.
-    strip: ScrollHandle,
-    strip_glide: Glide,
+    /// The right-hand column's scrollbar, shared by the stacked narrow layout.
+    right_bar: Entity<Scrollbar>,
     /// The activity pane's own inset bar, the corner panel's look.
     pane_bar: Entity<Scrollbar>,
     /// Whether the frame after the next should re-check the activity pane
@@ -85,7 +80,7 @@ impl HomeView {
         let trending = Trending::global(cx);
         let activity = ActivityFeed::global(cx);
         let me = cx.entity_id();
-        let bar = cx.new(|_| Scrollbar::new(ScrollHandle::new()).watching(me));
+        let right_bar = cx.new(|_| Scrollbar::new(ScrollHandle::new()).watching(me));
         let pane_bar = cx.new(|_| Scrollbar::inset().thin().watching(me));
         // Dragging the pane's own scrollbar bypasses the wheel listener, so
         // its guard asks for the next page near the bottom too.
@@ -151,9 +146,7 @@ impl HomeView {
             session,
             trending,
             activity,
-            bar,
-            strip: ScrollHandle::new(),
-            strip_glide: Glide::default(),
+            right_bar,
             pane_bar,
             pane_probe: true,
             focus: cx.focus_handle(),
@@ -281,7 +274,8 @@ impl HomeView {
     /// the feed has loaded behind its own inset bar, and the wheel stays
     /// with the pane until it reaches its end — then the page takes over,
     /// the way a capped tab row does.
-    fn activity_section(&self, cx: &mut Context<Self>) -> AnyElement {
+    fn activity_section(&self, height: Option<Pixels>, cx: &mut Context<Self>) -> AnyElement {
+        let theme = *cx.theme();
         let store = self.activity.read(cx);
         let body = match store.state() {
             ActivityFeedState::Loading => rows_skeleton(cx),
@@ -327,32 +321,61 @@ impl HomeView {
                     .flex()
                     .flex_col()
                     .w_full()
-                    .gap_1()
+                    .gap(theme.metrics.pad)
+                    .py(theme.metrics.pad / 2.)
                     .children(rows)
                     .children(footer)
                     .into_any_element()
             }
         };
-        // The pane matches the quick-update grid's two rows, so the band
-        // reads as one unit; the toggle rides above it, hugging its chips
-        // instead of stretching across the column.
-        let theme = *cx.theme();
-        let column = div()
-            .flex()
-            .flex_col()
-            .gap(theme.metrics.pad)
-            .h(band_body_height(cx))
-            .child(div().flex().flex_none().child(self.scope_toggle(cx)))
-            .child(
-                div().flex_1().min_h_0().child(
-                    Scroller::new("home-activity-pane", &self.pane_bar)
-                        .h_full()
-                        .on_scroll(pane_wheel(self.pane_bar.clone(), self.activity.clone()))
-                        .child(body),
-                ),
-            )
-            .into_any_element();
-        section_frame("Your activity", "home-activity", column, cx)
+        // In the two-column desktop layout the activity pane fills the whole
+        // left column; in the stacked narrow layout it keeps the old bounded
+        // height. The toggle rides above it, hugging its chips.
+        let pane = Scroller::new("home-activity-pane", &self.pane_bar)
+            .h_full()
+            .on_scroll(pane_wheel(self.pane_bar.clone(), self.activity.clone()))
+            .child(body);
+        match height {
+            None => div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_h_0()
+                .w_full()
+                .pl(theme.metrics.inset)
+                .gap(theme.metrics.pad * 1.5)
+                .child(
+                    Label::new("Your activity")
+                        .title()
+                        .heading("home-activity", 2),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .flex_1()
+                        .min_h_0()
+                        .gap(theme.metrics.pad)
+                        .child(div().flex().flex_none().child(self.scope_toggle(cx)))
+                        .child(div().flex_1().min_h_0().child(pane)),
+                )
+                .into_any_element(),
+            Some(height) => {
+                let column = div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme.metrics.pad)
+                    .h(height)
+                    .child(div().flex().flex_none().child(self.scope_toggle(cx)))
+                    .child(div().flex_1().min_h_0().child(pane));
+                section_frame(
+                    "Your activity",
+                    "home-activity",
+                    column.into_any_element(),
+                    cx,
+                )
+            }
+        }
     }
 
     /// The scope toggle: the feed's two site-wide slices in one segmented
@@ -465,8 +488,7 @@ impl HomeView {
             activity,
             cx,
             &self.toasts,
-            theme.metrics.control_small,
-            ContentMode::Rich,
+            theme.metrics.control,
             Some(on_open),
         );
         Some(
@@ -476,8 +498,8 @@ impl HomeView {
                 .flex()
                 .flex_col()
                 .w_full()
-                .px(theme.metrics.pad)
-                .py(theme.metrics.pad / 2.)
+                .px(theme.metrics.pad * 2.)
+                .py(theme.metrics.pad * 5. / 4.)
                 .rounded(theme.radius)
                 .hover(|style| style.bg(theme.table_hover))
                 .child(content)
@@ -516,6 +538,7 @@ impl Render for HomeView {
         div()
             .id("home-screen")
             .role(Role::Main)
+            .relative()
             .flex()
             .flex_col()
             .flex_1()
@@ -526,160 +549,31 @@ impl Render for HomeView {
             .text_color(theme.foreground)
             .track_focus(&self.focus)
             .child(
-                Scroller::new("home-scroll", &self.bar)
-                    .h_full()
-                    .hold()
-                    // The scrollbar stays clear of the header pinned over
-                    // the region's top; the content still scrolls up to it.
-                    .top_inset(header_h)
-                    .fade_remaining(theme.metrics.inset)
-                    .overlay(self.header_overlay(content_w, header_h, cx))
+                div()
+                    .flex()
+                    .w_full()
+                    .flex_1()
+                    .min_h_0()
+                    .justify_center()
+                    .pt(header_h + theme.metrics.inset)
+                    .pb(theme.metrics.inset * 1.5)
                     .child(
-                        div().flex().w_full().justify_center().child(
-                            div()
-                                .w(content_w)
-                                .flex()
-                                .flex_col()
-                                .min_w_0()
-                                // The page starts the same spacious gap under
-                                // the header bar as the library page keeps
-                                // under its header, and scrolls beneath it.
-                                .pt(header_h + theme.metrics.inset)
-                                .pb(theme.metrics.inset * 1.5)
-                                .gap(theme.metrics.inset)
-                                .child(self.band(&collection, content_w, window, cx))
-                                .child(self.airing_section(&collection, cx))
-                                .child(self.trending(cx))
-                                .child(self.recent_section(&collection, cx)),
-                        ),
+                        div()
+                            .w(content_w)
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .min_h_0()
+                            .min_w_0()
+                            .child(self.columns(&collection, content_w, window, cx)),
                     ),
             )
+            .child(self.header_overlay(content_w, header_h, cx))
             .into_any_element()
     }
 }
 
 impl HomeView {
-    /// The Next airing section: the user's entries that air next across
-    /// both kinds, soonest first, laid on a horizontal timeline rail — a
-    /// thin muted line the items' dots sit on — that glides sideways when
-    /// the schedule is longer than the page. Each item opens its media page.
-    fn airing_section(&self, collection: &Collection, cx: &mut Context<Self>) -> AnyElement {
-        let body = collection.display(cx, strip_skeleton, |entries, cx| {
-            let items: Vec<AnyElement> = airing_of(entries)
-                .into_iter()
-                .enumerate()
-                .map(|(index, (kind, media_id, entry))| {
-                    airing_item(kind, media_id, &entry, index, cx)
-                })
-                .collect();
-            match items.is_empty() {
-                true => Vacancy::new("Nothing airing right now from your list.")
-                    .compact()
-                    .spoken("home-airing-empty")
-                    .into_any_element(),
-                false => self.airing_strip(items, cx),
-            }
-        });
-        section_frame("Next airing", "home-airing", body, cx)
-    }
-
-    /// The timeline strip: the rail under the items, the gliding row of
-    /// items over it, and a wash melting each edge that has schedule behind
-    /// it, so items leave the strip instead of being cut off. The rail and
-    /// the dots live in the scrolled content, so they move together; the
-    /// washes stay over the viewport.
-    fn airing_strip(&self, items: Vec<AnyElement>, cx: &App) -> AnyElement {
-        let theme = *cx.theme();
-        let pad = theme.metrics.pad;
-        let gap = pad * 3.;
-        let item_w = item_width(cx);
-        let count = items.len() as f32;
-        let row_w = (count * (item_w + gap) - gap).max(Pixels::ZERO);
-        let rail_y = rail_y(cx);
-        let tail = pad * 6.;
-        // A see-through window has no page ground for the wash to melt into,
-        // so it takes the page's own translucency there.
-        let fill = match theme.transparent {
-            true => theme.background.opacity(theme.opacity),
-            false => theme.background,
-        };
-
-        let strip = self.strip.clone();
-        let glide = self.strip_glide.clone();
-        let (at, reach) = (strip_at(&self.strip), strip_reach(&self.strip));
-        // The washes sit outside the scroller so they stay pinned to the
-        // viewport's ends while the timeline scrolls beneath them; inside it
-        // they would stick to the row and ride across the items.
-        div()
-            .relative()
-            .w_full()
-            .child(
-                div()
-                    .id("home-airing-strip")
-                    .w_full()
-                    .overflow_x_scroll()
-                    .track_scroll(&strip)
-                    .on_scroll(move |event: &ScrollEvent, window, cx| {
-                        // gpui has already moved the row by the time this runs, so a
-                        // row with nowhere to go is the one case where the page
-                        // behind still gets the wheel. Anywhere else the strip keeps
-                        // it and glides, the way a tab bar does.
-                        if strip.max_offset().x <= Pixels::ZERO {
-                            return;
-                        }
-                        match event.delta.precise() {
-                            true => glide.sync(&strip),
-                            // Reduce-motion rule: a wheel step lands where gpui put it, no glide.
-                            false if cx.reduce_motion() => glide.sync(&strip),
-                            false => glide.nudge(&strip, window),
-                        }
-                        cx.stop_propagation();
-                    })
-                    .child(
-                        div()
-                            .w(row_w + tail)
-                            .h(strip_height(cx))
-                            .relative()
-                            // The rail runs behind the items and fades out after the
-                            // last dot, so a short schedule tails away instead of
-                            // stopping dead.
-                            .child(
-                                div()
-                                    .absolute()
-                                    .left_0()
-                                    .top(rail_y)
-                                    .w(row_w)
-                                    .h(RAIL_THICKNESS)
-                                    .rounded_full()
-                                    .bg(theme.border),
-                            )
-                            .child(
-                                div()
-                                    .absolute()
-                                    .left(row_w)
-                                    .top(rail_y)
-                                    .w(tail)
-                                    .h(RAIL_THICKNESS)
-                                    .bg(linear_gradient(
-                                        90.,
-                                        linear_color_stop(theme.border.opacity(1.), 0.),
-                                        linear_color_stop(theme.border.opacity(0.), 1.),
-                                    )),
-                            )
-                            .child(div().flex().items_start().gap(gap).children(items)),
-                    ),
-            )
-            // The edge washes: a strip of the page's own ground melting over
-            // whichever end still has schedule behind it.
-            .when(at > px(0.5), |viewport| {
-                viewport.child(wash(fill, 90., tail, true))
-            })
-            .when(reach - at > px(0.5), |viewport| {
-                viewport.child(wash(fill, 270., tail, false))
-            })
-            .into_any_element()
-    }
-
     /// The Quick update column of the band: the current and repeating
     /// entries of both libraries, most recently touched first, as the
     /// smaller-card grid. The row's capacity comes from the width the
@@ -702,12 +596,13 @@ impl HomeView {
             |entries, cx| {
                 let gap = grid_gap(theme.metrics.pad);
                 let columns = mini_columns(available, cx);
+                let width = mini_card_width(available, cx);
                 let cards: Vec<AnyElement> = updates_of(entries)
                     .into_iter()
                     .take(columns * 2)
                     .enumerate()
                     .map(|(index, (kind, media_id, entry))| {
-                        mini_card(kind, media_id, &entry, index, window, cx)
+                        mini_card(kind, media_id, &entry, index, width, window, cx)
                     })
                     .collect();
                 match cards.is_empty() {
@@ -715,13 +610,10 @@ impl HomeView {
                         .compact()
                         .spoken("home-update-empty")
                         .into_any_element(),
-                    // The deck is as wide as its own columns need, the
-                    // library grid's trick: the wrap then provably holds
-                    // `columns` to a row, and two rows fill the band.
                     false => div()
                         .flex()
                         .flex_wrap()
-                        .w(mini_deck_w(available, cx))
+                        .w_full()
                         .gap(gap)
                         .children(cards)
                         .into_any_element(),
@@ -731,12 +623,11 @@ impl HomeView {
         section_frame("Quick update", "home-quick-update", body, cx)
     }
 
-    /// The band itself: Your activity beside Quick update, each exactly half
-    /// the content width on a page at least the roomy step wide — stacked
-    /// with the activity above the grid on a narrower one, where two columns
-    /// would read cramped. Both columns' bodies stand on the same two-row
-    /// height, so the band reads as one unit and nothing clips.
-    fn band(
+    /// The dashboard columns: on wide pages Your activity fills the whole
+    /// left column with its own scroll view, while Quick update, Trending now
+    /// and Recently updated stack in a second scroll view on the right.
+    /// Narrow pages use one scroll view with all four sections stacked.
+    fn columns(
         &self,
         collection: &Collection,
         content_w: Pixels,
@@ -744,29 +635,80 @@ impl HomeView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = *cx.theme();
-        let gap = grid_gap(theme.metrics.pad);
-        let activity = self.activity_section(cx);
+        let gap = theme.metrics.inset;
         match Room::of(content_w).fits(Room::Roomy) {
             true => {
-                let update = self.update_section(collection, (content_w - gap) / 2., window, cx);
+                let column_w = (content_w - gap) / 2.;
+                let activity = self.activity_section(None, cx);
+                let update = self.update_section(collection, column_w, window, cx);
+                let trending = self.trending(cx);
+                let recent = self.recent_section(collection, cx);
                 div()
                     .flex()
-                    .items_start()
+                    .items_stretch()
+                    .flex_1()
+                    .min_h_0()
                     .w_full()
                     .gap(gap)
-                    .child(div().flex_1().min_w_0().child(activity))
-                    .child(div().flex_1().min_w_0().child(update))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .min_w_0()
+                            .min_h_0()
+                            .h_full()
+                            .child(activity),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .min_w_0()
+                            .min_h_0()
+                            .h_full()
+                            .child(
+                                Scroller::new("home-right-scroll", &self.right_bar)
+                                    .flex_1()
+                                    .min_h_0()
+                                    .w_full()
+                                    .fade_remaining(theme.metrics.inset)
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .flex_col()
+                                            .w_full()
+                                            .gap(gap)
+                                            .child(update)
+                                            .child(trending)
+                                            .child(recent),
+                                    ),
+                            ),
+                    )
                     .into_any_element()
             }
             false => {
+                let activity = self.activity_section(Some(band_body_height(content_w, cx)), cx);
                 let update = self.update_section(collection, content_w, window, cx);
-                div()
-                    .flex()
-                    .flex_col()
+                let trending = self.trending(cx);
+                let recent = self.recent_section(collection, cx);
+                Scroller::new("home-right-scroll", &self.right_bar)
+                    .flex_1()
+                    .min_h_0()
                     .w_full()
-                    .gap(gap)
-                    .child(activity)
-                    .child(update)
+                    .fade_remaining(theme.metrics.inset)
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .w_full()
+                            .gap(gap)
+                            .child(activity)
+                            .child(update)
+                            .child(trending)
+                            .child(recent),
+                    )
                     .into_any_element()
             }
         }
@@ -920,33 +862,6 @@ impl Collection {
     }
 }
 
-/// The airing selection: the entries whose media carries a next airing,
-/// soonest first.
-fn airing_of(
-    entries: &[(MediaKind, MediaId, MediaListEntry)],
-) -> Vec<(MediaKind, MediaId, MediaListEntry)> {
-    let mut listed: Vec<(MediaKind, MediaId, MediaListEntry)> = entries
-        .iter()
-        .filter(|(_, _, entry)| {
-            entry
-                .media
-                .as_ref()
-                .and_then(|media| media.next_airing.as_ref())
-                .is_some()
-        })
-        .cloned()
-        .collect();
-    listed.sort_by_key(|(_, _, entry)| {
-        entry
-            .media
-            .as_ref()
-            .and_then(|media| media.next_airing.as_ref())
-            .map(|next| next.countdown_seconds)
-            .unwrap_or(u64::MAX)
-    });
-    listed
-}
-
 /// The quick-update selection: the current and repeating entries, most
 /// recently touched first.
 fn updates_of(
@@ -1014,132 +929,29 @@ fn grid_gap(pad: Pixels) -> Pixels {
     pad * 2.
 }
 
-/// One timeline item: the poster-width cover over its truncated title, the
-/// episode it waits for over the countdown, then the dot that anchors it to
-/// the rail and the absolute air time under the dot. The schedule's next
-/// entry's dot wears the accent; the ones behind it stay muted. A click
-/// opens the media page.
-fn airing_item(
-    kind: MediaKind,
-    media_id: MediaId,
-    entry: &MediaListEntry,
-    index: usize,
-    cx: &App,
-) -> AnyElement {
-    let theme = *cx.theme();
-    let pad = theme.metrics.pad;
-    let gap = pad / 4.;
-    let width = item_width(cx);
-    let media = entry.media.as_ref().expect("an airing item's media");
-    let next = media
-        .next_airing
-        .as_ref()
-        .expect("an airing item's schedule");
-    let title =
-        display_title(&media.title, title_language(cx)).unwrap_or_else(|| "Unknown".to_owned());
-    let episode: SharedString = match kind {
-        MediaKind::Anime => format!("EP {}", next.episode).into(),
-        MediaKind::Manga => format!("CH {}", next.episode).into(),
-    };
-    let is_next = index == 0;
-    let (dot, dot_size) = match is_next {
-        true => (theme.selection, pad),
-        false => (theme.muted_foreground.opacity(0.45), pad * 0.625),
-    };
-    let destination = Destination::Media(kind, media_id.get().to_string().into());
+/// The quick-update card's hover state: the card and its pop-out panel are
+/// separate hit regions, so the panel stays open while the pointer travels
+/// from the card onto it.
+struct UpdateHover {
+    fade: HoverFade,
+    card: bool,
+    popup: bool,
+}
 
-    div()
-        .id(("home-airing-item", index))
-        .role(Role::Button)
-        .flex()
-        .flex_col()
-        .items_center()
-        .flex_none()
-        .w(width)
-        .gap(gap)
-        .rounded(theme.radius)
-        .cursor_pointer()
-        .hover(|style| style.bg(theme.table_hover))
-        .on_click(move |_, _, cx| navigate(destination.clone(), cx))
-        .child(
-            div()
-                .w_full()
-                .h(width * POSTER_RATIO)
-                .rounded(theme.radius)
-                .overflow_hidden()
-                .child(
-                    // Explicit dimensions, as the mini card's: `.poster()`
-                    // pins the inner image to the poster metric, which a
-                    // timeline thumb is half of, and the frame would crop a
-                    // slice out of the middle of it.
-                    Artwork::new(entry_cover(entry))
-                        .id(("home-airing-cover", index))
-                        .size(width)
-                        .wide(width * POSTER_RATIO)
-                        .fallback(icons::path(match kind {
-                            MediaKind::Anime => "icons/tv.svg",
-                            MediaKind::Manga => "icons/library-big.svg",
-                        }))
-                        .corner_radius(theme.radius)
-                        .w_full()
-                        .h_full(),
-                ),
-        )
-        .child(
-            div()
-                .w_full()
-                .truncate()
-                .text_align(TextAlign::Center)
-                .text_size(theme.text(Text::Small))
-                .line_height(relative(LEADING))
-                .child(title),
-        )
-        .child(
-            div()
-                .w_full()
-                .truncate()
-                .text_align(TextAlign::Center)
-                .font_features(tabular())
-                .text_size(theme.text(Text::Tiny))
-                .line_height(relative(LEADING))
-                .text_color(theme.foreground)
-                .child(episode),
-        )
-        .child(
-            div()
-                .w_full()
-                .truncate()
-                .text_align(TextAlign::Center)
-                .font_features(tabular())
-                .text_size(theme.text(Text::Tiny))
-                .line_height(relative(LEADING))
-                .text_color(theme.muted_foreground)
-                .child(countdown_short(next.countdown_seconds)),
-        )
-        .child(
-            // The dot row: the tick the rail runs through, one padding tall
-            // so the rail's centre meets the dot's.
-            div()
-                .mt(pad / 2.)
-                .flex()
-                .items_center()
-                .justify_center()
-                .w_full()
-                .h(pad)
-                .child(div().size(dot_size).rounded_full().bg(dot)),
-        )
-        .child(
-            div()
-                .w_full()
-                .truncate()
-                .text_align(TextAlign::Center)
-                .font_features(tabular())
-                .text_size(theme.text(Text::Tiny))
-                .line_height(relative(LEADING))
-                .text_color(theme.muted_foreground)
-                .child(air_time_label(next.airing_at, cx)),
-        )
-        .into_any_element()
+impl UpdateHover {
+    fn new() -> Self {
+        Self {
+            fade: HoverFade::new(Motion::Base.span()),
+            card: false,
+            popup: false,
+        }
+    }
+
+    fn set(&mut self, card: bool, popup: bool) {
+        self.card = card;
+        self.popup = popup;
+        self.fade.set(card || popup);
+    }
 }
 
 /// One quick-update mini card, the site's own shape at the band's size: the
@@ -1157,12 +969,12 @@ fn mini_card(
     media_id: MediaId,
     entry: &MediaListEntry,
     index: usize,
+    width: Pixels,
     window: &mut Window,
     cx: &mut Context<HomeView>,
 ) -> AnyElement {
     let theme = *cx.theme();
     let pad = theme.metrics.pad;
-    let width = mini_w(cx);
     let media = entry.media.as_ref();
     let title = media
         .and_then(|media| display_title(&media.title, title_language(cx)))
@@ -1190,18 +1002,30 @@ fn mini_card(
         }
     };
     let card_id: ElementId = ("home-update-card", index).into();
-    // The hover light and the strip's fade share one hover listener, and the
-    // strip stays small enough beside the progress text on the narrow card.
-    let fade = window.use_keyed_state(("home-update-hover", index), cx, |_, _| {
-        HoverFade::new(Motion::Base.span())
+    // The hover light, the progress strip and the pop-out panel share one
+    // hover state, so moving onto the panel keeps the card expanded.
+    let hover = window.use_keyed_state(("home-update-hover", index), cx, |_, _| UpdateHover::new());
+    let touch = ui::compact(window);
+    let (level, show_popup) = hover.update(cx, |hover, cx| {
+        if touch {
+            hover.set(false, false);
+        }
+        let level = hover.fade.level(window, cx);
+        (level, !touch && level > 0.001)
     });
-    let strip_level = fade.update(cx, |fade, cx| fade.level(window, cx));
+    let strip_level = match touch {
+        true => 1.,
+        false => level,
+    };
     let glow = Glow::keyed(&card_id, window, cx);
     let (lit, dimming) = glow.update(cx, |glow, cx| glow.fading_level(false, cx));
     if dimming {
         window.request_animation_frame();
     }
-    let control_side = (theme.metrics.control_small - theme.metrics.pad).min(width / 4.);
+    let control_side = match touch {
+        true => ui::TOUCH,
+        false => (theme.metrics.control_small - theme.metrics.pad).min(width / 4.),
+    };
     let minus = IconButton::new(("home-update-minus", index), icons::path("icons/minus.svg"))
         .small()
         .size(control_side)
@@ -1221,23 +1045,245 @@ fn mini_card(
         .on_click(|_, _, cx| cx.stop_propagation())
         .child(minus);
 
-    let destination = Destination::Library(kind, LibraryTab::Current);
-    let open_editor = move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
-        navigate(destination.clone(), cx);
-        // The navigation lands after this handler and dismisses the library's
-        // editor, so the entry opens on the pass after it.
-        window.defer(cx, move |window, cx| {
-            LibraryView::global(cx).update(cx, |view, cx| view.edit_entry(media_id, window, cx));
-        });
+    let open_card = move |event: &ClickEvent, window: &mut Window, cx: &mut App| {
+        open_update_entry(kind, media_id, event, window, cx);
+    };
+    let open_popup = move |event: &ClickEvent, window: &mut Window, cx: &mut App| {
+        open_update_entry(kind, media_id, event, window, cx);
     };
     let heard = {
-        let fade = fade.clone();
+        let hover = hover.clone();
         move |hovered: &bool, window: &mut Window, cx: &mut App| {
-            fade.update(cx, |fade, _| fade.set(*hovered));
+            let hovered = *hovered;
+            hover.update(cx, |hover, _| {
+                let popup = hover.popup;
+                hover.set(hovered, popup);
+            });
+            window.refresh();
+        }
+    };
+    let popup_heard = {
+        let hover = hover.clone();
+        move |hovered: &bool, window: &mut Window, cx: &mut App| {
+            let hovered = *hovered;
+            hover.update(cx, |hover, _| {
+                let card = hover.card;
+                hover.set(card, hovered);
+            });
             window.refresh();
         }
     };
     let strip_rise = pad / 2.;
+
+    let popup_overlay = show_popup.then(|| {
+        let popup_w = width * 2.45;
+        let popup_cover_w = width * 0.82;
+        let popup_cover_h = popup_cover_w * POSTER_RATIO;
+        let popup_pad = pad;
+        let popup_side = theme.metrics.control_small;
+        let popup_minus = IconButton::new(
+            ("home-update-popup-minus", index),
+            icons::path("icons/minus.svg"),
+        )
+        .small()
+        .outline()
+        .size(popup_side)
+        .rounded_full()
+        .px(px(0.))
+        .name("One less")
+        .disabled(entry.progress == 0);
+        let popup_minus = match entry.progress {
+            0 => popup_minus,
+            progress => popup_minus.on_click(step(progress - 1)),
+        };
+        let popup_minus = div()
+            .id(("home-update-popup-minus-guard", index))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(|_, _, cx| cx.stop_propagation())
+            .child(popup_minus);
+        let popup_step = if complete {
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .justify_center()
+                .size(popup_side)
+                .rounded_full()
+                .border_1()
+                .border_color(theme.status_success.opacity(0.45))
+                .child(
+                    gpui::svg()
+                        .path(icons::path("icons/circle-check.svg"))
+                        .size(theme.metrics.pad * 2.)
+                        .text_color(theme.status_success),
+                )
+                .into_any_element()
+        } else {
+            IconButton::new(
+                ("home-update-popup-step", index),
+                icons::path("icons/plus.svg"),
+            )
+            .small()
+            .outline()
+            .size(popup_side)
+            .rounded_full()
+            .px(px(0.))
+            .name("One more")
+            .on_click(step(entry.progress + 1))
+            .into_any_element()
+        };
+        let ratio = known
+            .map(|total| (entry.progress as f32 / total as f32).clamp(0., 1.))
+            .unwrap_or(0.);
+        let meta = media.and_then(|media| {
+            let mut parts = Vec::new();
+            if let Some(format) = media.format {
+                parts.push(format_name(format).to_owned());
+            }
+            if let Some(year) = media.season_year {
+                parts.push(year.to_string());
+            }
+            if let Some(score) = media.average_score {
+                parts.push(format!("{score}%"));
+            }
+            (!parts.is_empty()).then(|| parts.join(" · "))
+        });
+        let popup = div()
+            .id(("home-update-popup", index))
+            .relative()
+            .w(popup_w)
+            .flex()
+            .flex_col()
+            .gap(pad / 2.)
+            .p(popup_pad)
+            .rounded(theme.radius)
+            .border_1()
+            .border_color(theme.border)
+            .popover_surface(cx)
+            .shadow_lg()
+            .occlude()
+            .cursor_pointer()
+            .aria_label(title.clone())
+            .opacity(level)
+            .layer_scale(0.92 + 0.08 * level)
+            .on_hover(popup_heard.clone())
+            .on_click(open_popup)
+            .child(
+                div()
+                    .flex()
+                    .items_start()
+                    .gap(pad)
+                    .child(
+                        Artwork::new(entry_cover(entry))
+                            .id(("home-update-popup-cover", index))
+                            .size(popup_cover_w)
+                            .wide(popup_cover_h)
+                            .fallback(icons::path(match kind {
+                                MediaKind::Anime => "icons/tv.svg",
+                                MediaKind::Manga => "icons/library-big.svg",
+                            }))
+                            .corner_radius(theme.radius)
+                            .w(popup_cover_w)
+                            .h(popup_cover_h),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .min_w_0()
+                            .gap(pad / 4.)
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .text_size(theme.text(Text::Small))
+                                    .line_height(relative(LEADING))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(theme.foreground)
+                                    .child(title.clone()),
+                            )
+                            .child(
+                                Label::new(SharedString::from(format!(
+                                    "{} · {counted}",
+                                    status_line(kind, &entry.status)
+                                )))
+                                .text_size(theme.text(Text::Tiny))
+                                .text_color(theme.muted_foreground),
+                            )
+                            .children(meta.map(|meta| {
+                                Label::new(SharedString::from(meta))
+                                    .text_size(theme.text(Text::Tiny))
+                                    .text_color(theme.muted_foreground)
+                            })),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(pad / 2.)
+                    .w_full()
+                    .child(popup_minus)
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .h(popup_side)
+                            .rounded_full()
+                            .border_1()
+                            .border_color(theme.border)
+                            .bg(theme.secondary)
+                            .flex()
+                            .flex_col()
+                            .items_center()
+                            .justify_center()
+                            .gap(px(2.))
+                            .px(pad / 2.)
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .truncate()
+                                    .font_features(tabular())
+                                    .line_height(relative(LEADING))
+                                    .text_size(theme.text(Text::Tiny))
+                                    .text_color(theme.foreground)
+                                    .child(counted.clone()),
+                            )
+                            .when(known.is_some(), |pill| {
+                                pill.child(
+                                    div()
+                                        .relative()
+                                        .w_full()
+                                        .h(px(3.))
+                                        .rounded_full()
+                                        .overflow_hidden()
+                                        .bg(theme.border)
+                                        .child(
+                                            div()
+                                                .absolute()
+                                                .top_0()
+                                                .bottom_0()
+                                                .left_0()
+                                                .w(relative(ratio))
+                                                .rounded_full()
+                                                .bg(theme.progress_bar),
+                                        ),
+                                )
+                            }),
+                    )
+                    .child(popup_step),
+            );
+        let lift = pad * 0.5 * level;
+        deferred(
+            anchored()
+                .position_mode(AnchoredPositionMode::Local)
+                .anchor(Anchor::TopLeft)
+                .position(point(-lift, -lift))
+                .child(popup),
+        )
+        .with_priority(1)
+        .into_any_element()
+    });
 
     let card = div()
         .id(card_id.clone())
@@ -1251,7 +1297,7 @@ fn mini_card(
         .rounded(theme.radius)
         .glow_for(glow, heard)
         .cursor_pointer()
-        .on_click(open_editor)
+        .on_click(open_card)
         .pressing(&card_id, PRESS_SCALE_CARD, window, cx)
         .child(
             div()
@@ -1287,7 +1333,11 @@ fn mini_card(
                         .items_center()
                         .gap(pad / 8.)
                         .w_full()
-                        .h(theme.metrics.control_small)
+                        .when_else(
+                            touch,
+                            |strip| strip.h(ui::TOUCH),
+                            |strip| strip.h(theme.metrics.control_small),
+                        )
                         .px(pad / 8.)
                         .popover_surface(cx)
                         .opacity(strip_level)
@@ -1333,10 +1383,27 @@ fn mini_card(
                         .child(title),
                 ),
         );
-    card.when_some(glow_fill(None, theme.table_hover, lit), |card, fill| {
-        card.bg(fill)
-    })
-    .into_any_element()
+    card.when_some(popup_overlay, |card, popup| card.child(popup))
+        .when_some(glow_fill(None, theme.table_hover, lit), |card, fill| {
+            card.bg(fill)
+        })
+        .into_any_element()
+}
+
+/// Opens the library entry editor for a quick-update card, the way a card click does.
+fn open_update_entry(
+    kind: MediaKind,
+    media_id: MediaId,
+    _: &ClickEvent,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    navigate(Destination::Library(kind, LibraryTab::Current), cx);
+    // The navigation lands after this handler and dismisses the library's
+    // editor, so the entry opens on the pass after it.
+    window.defer(cx, move |window, cx| {
+        LibraryView::global(cx).update(cx, |view, cx| view.edit_entry(media_id, window, cx));
+    });
 }
 
 // ---------------------------------------------------------------------------
@@ -1357,31 +1424,28 @@ fn mini_columns(available: Pixels, cx: &App) -> usize {
     (((available + gap) / (width + gap)).floor().max(1.)) as usize
 }
 
-/// The width the band's grid deck lays out to at `available`: its columns
-/// and the gaps between them, held inside the column. Sizing the deck to
-/// its own capacity is what pins the wrap to exactly `columns` a row, the
-/// library grid's trick.
-fn mini_deck_w(available: Pixels, cx: &App) -> Pixels {
-    let width = mini_w(cx);
+/// The width a mini card takes in a column of `available`: fills the column
+/// edge to edge across `mini_columns` cards instead of leaving a remainder
+/// on the right.
+fn mini_card_width(available: Pixels, cx: &App) -> Pixels {
     let gap = grid_gap(cx.theme().metrics.pad);
     let columns = mini_columns(available, cx) as f32;
-    (width * columns + gap * (columns - 1.)).min(available)
+    ((available - gap * (columns - 1.).max(0.)) / columns.max(1.)).max(px(1.))
 }
 
-/// The height a mini card lays out to: the full-bleed cover and the title's
-/// one line. The hover strip floats over the cover, so it adds no height to
-/// the card.
-fn mini_h(cx: &App) -> Pixels {
+/// The height a mini card lays out to at `width`: the full-bleed cover and
+/// the title's one line. The hover strip floats over the cover, so it adds
+/// no height to the card.
+fn mini_h(width: Pixels, cx: &App) -> Pixels {
     let theme = *cx.theme();
     let pad = theme.metrics.pad;
-    mini_w(cx) * POSTER_RATIO + pad / 3. * 2. + theme.text(Text::Small) * LEADING
+    width * POSTER_RATIO + pad / 3. * 2. + theme.text(Text::Small) * LEADING
 }
 
-/// The band's body height: exactly two rows of the quick-update grid, which
-/// the shown count is derived to fill and the activity pane's bounded
-/// scroller matches, so height == content at every width.
-fn band_body_height(cx: &App) -> Pixels {
-    mini_h(cx) * 2. + grid_gap(cx.theme().metrics.pad)
+/// The narrow layout's activity height: exactly two rows of the
+/// quick-update grid, so the bounded pane matches the grid beside it.
+fn band_body_height(available: Pixels, cx: &App) -> Pixels {
+    mini_h(mini_card_width(available, cx), cx) * 2. + grid_gap(cx.theme().metrics.pad)
 }
 
 /// The wheel rule for the band's activity pane: the pane keeps the wheel
@@ -1497,12 +1561,12 @@ fn scope_chip(scope: ActivityScope) -> &'static str {
 fn mini_skeleton(available: Pixels, cx: &App) -> AnyElement {
     let theme = *cx.theme();
     let pad = theme.metrics.pad;
-    let width = mini_w(cx);
+    let width = mini_card_width(available, cx);
     let gap = grid_gap(pad);
     div()
         .flex()
         .flex_wrap()
-        .w(mini_deck_w(available, cx))
+        .w_full()
         .gap(gap)
         .children((0..mini_columns(available, cx) * 2).map(|index| {
             div()
@@ -1532,110 +1596,6 @@ fn mini_skeleton(available: Pixels, cx: &App) -> AnyElement {
                 )
         }))
         .into_any_element()
-}
-
-// ---------------------------------------------------------------------------
-// The timeline's geometry
-// ---------------------------------------------------------------------------
-
-/// The width a timeline item takes: a smaller poster, three fifths of the
-/// poster token, so the schedule reads compact and calm.
-fn item_width(cx: &App) -> Pixels {
-    cx.theme().metrics.poster * 0.6
-}
-
-/// The height a timeline item lays out to: the cover, the title, the
-/// episode line, the countdown, the dot and the air time, each line pinned
-/// to [`LEADING`].
-fn strip_height(cx: &App) -> Pixels {
-    let theme = *cx.theme();
-    let pad = theme.metrics.pad;
-    let gap = pad / 4.;
-    let line = |step: Text| theme.text(step) * LEADING;
-    item_width(cx) * POSTER_RATIO
-        + gap * 5.
-        + pad / 2.
-        + line(Text::Small)
-        + line(Text::Tiny) * 3.
-        + pad
-}
-
-/// How far down the item's top the rail runs: through the centre of the dot
-/// row, so every dot sits on the line.
-fn rail_y(cx: &App) -> Pixels {
-    let theme = *cx.theme();
-    let pad = theme.metrics.pad;
-    let gap = pad / 4.;
-    let line = |step: Text| theme.text(step) * LEADING;
-    item_width(cx) * POSTER_RATIO
-        + gap * 4.
-        + pad / 2.
-        + line(Text::Small)
-        + line(Text::Tiny) * 2.
-        + (pad - RAIL_THICKNESS) / 2.
-}
-
-/// How far the strip is scrolled from the left, as the last layout measured
-/// it.
-fn strip_at(strip: &ScrollHandle) -> Pixels {
-    (-strip.offset().x).max(Pixels::ZERO)
-}
-
-/// How far the strip could scroll, as the last layout measured it.
-fn strip_reach(strip: &ScrollHandle) -> Pixels {
-    strip.max_offset().x.max(Pixels::ZERO)
-}
-
-/// The wash over a strip edge that has schedule behind it: the page's own
-/// ground melting into nothing, so items slide out of sight instead of
-/// being cut off. It carries no interactivity, so an item underneath still
-/// takes the click. A leading wash hangs off the left edge, a trailing one
-/// off the right.
-fn wash(fill: gpui::Hsla, angle: f32, width: Pixels, leading: bool) -> AnyElement {
-    let strip = div()
-        .absolute()
-        .top_0()
-        .bottom_0()
-        .w(width)
-        .bg(linear_gradient(
-            angle,
-            linear_color_stop(fill.opacity(1.), 0.),
-            linear_color_stop(fill.opacity(0.), 1.),
-        ));
-    match leading {
-        true => strip.left_0(),
-        false => strip.right_0(),
-    }
-    .into_any_element()
-}
-
-/// The countdown a timeline item reads: "in 1h 0m", "in 2d 4h", "in 45m" —
-/// the two largest running parts only, so a slot stays one line.
-fn countdown_short(seconds: u64) -> SharedString {
-    let days = seconds / 86_400;
-    let hours = (seconds % 86_400) / 3_600;
-    let minutes = (seconds % 3_600) / 60;
-    let tail = match (days, hours, minutes) {
-        (d, _, _) if d > 0 => format!("{d}d {hours}h"),
-        (0, h, _) if h > 0 => format!("{h}h {minutes}m"),
-        (_, _, m) => format!("{m}m"),
-    };
-    SharedString::from(format!("in {tail}"))
-}
-
-/// The absolute air time under a dot: "Mon 16:05", in the viewer's stored
-/// timezone offset — the header's own civil arithmetic.
-fn air_time_label(airing_at: u64, cx: &App) -> SharedString {
-    let local = airing_at as i64 + timezone_offset(cx).unwrap_or(0);
-    let days = local.div_euclid(86_400);
-    let (hours, minutes) = (
-        local.rem_euclid(86_400) / 3_600,
-        local.rem_euclid(3_600) / 60,
-    );
-    const WEEKDAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-    // Unix day 0 was a Thursday, so the week counts from four days before it.
-    let weekday = WEEKDAYS[(days + 4).rem_euclid(7) as usize];
-    SharedString::from(format!("{weekday} {hours:02}:{minutes:02}"))
 }
 
 /// The height the frosted header bar computes to, from the same tokens the
@@ -1742,48 +1702,6 @@ fn shelf_skeleton(poster: Pixels, cx: &App) -> AnyElement {
             MediaCard::new(("home-shelf-loading", index), MediaKind::Anime, "")
                 .width(poster)
                 .loading()
-        }))
-        .into_any_element()
-}
-
-/// A skeleton timeline: placeholder items in the slots the real schedule
-/// takes, covers and lines under one rail.
-fn strip_skeleton(cx: &App) -> AnyElement {
-    let theme = *cx.theme();
-    let pad = theme.metrics.pad;
-    let gap = pad / 4.;
-    let width = item_width(cx);
-    div()
-        .flex()
-        .w_full()
-        .gap(pad * 3.)
-        .children((0..4usize).map(|index| {
-            div()
-                .id(("home-airing-skeleton", index))
-                .flex()
-                .flex_col()
-                .flex_none()
-                .w(width)
-                .gap(gap)
-                .child(Skeleton::new().w_full().h(width * POSTER_RATIO))
-                .child(
-                    Skeleton::new()
-                        .w_full()
-                        .h(theme.text(Text::Small) * LEADING),
-                )
-                .child(Skeleton::new().w_full().h(theme.text(Text::Tiny) * LEADING))
-                .child(Skeleton::new().w_full().h(theme.text(Text::Tiny) * LEADING))
-                .child(
-                    div()
-                        .mt(pad / 2.)
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .w_full()
-                        .h(pad)
-                        .child(Skeleton::new().size(pad).rounded_full()),
-                )
-                .child(Skeleton::new().w_full().h(theme.text(Text::Tiny) * LEADING))
         }))
         .into_any_element()
 }
@@ -1942,21 +1860,6 @@ fn date_line(cx: &App) -> SharedString {
     ];
     let (month, day) = month_day(days);
     SharedString::from(format!("{weekday}, {} {day}", MONTHS[month - 1]))
-}
-
-/// The signed-in account's stored timezone offset, as seconds.
-fn timezone_offset(cx: &App) -> Option<i64> {
-    let timezone = Session::global(cx)
-        .read(cx)
-        .viewer()
-        .and_then(|viewer| viewer.options.timezone.as_deref())?;
-    let (sign, rest) = match timezone.as_bytes().first()? {
-        b'-' => (-1i64, &timezone[1..]),
-        b'+' => (1, &timezone[1..]),
-        _ => (1, timezone),
-    };
-    let (hours, minutes) = rest.split_once(':')?;
-    Some(sign * (hours.parse::<i64>().ok()? * 3_600 + minutes.parse::<i64>().ok()? * 60))
 }
 
 /// The month and day-of-month a unix day count falls in, Hinnant's

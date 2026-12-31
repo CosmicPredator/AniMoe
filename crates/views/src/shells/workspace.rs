@@ -123,6 +123,16 @@ impl Workspace {
         self.sidebar.read(cx).is_open()
     }
 
+    /// Closes the overlaid drawer, if one is open, and says whether it did.
+    pub fn close_drawer_on_back(&mut self, cx: &mut Context<Self>) -> bool {
+        let sidebar = self.sidebar.read(cx);
+        if !(sidebar.overlays() && sidebar.is_open()) {
+            return false;
+        }
+        self.sidebar.update(cx, |sidebar, cx| sidebar.dismiss(cx));
+        true
+    }
+
     /// How many slides the sidebar has started, which the workspace's slide spring counts.
     pub fn sidebar_slides(&self, cx: &App) -> usize {
         self.sidebar.read(cx).slides()

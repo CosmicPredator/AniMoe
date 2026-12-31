@@ -514,7 +514,7 @@ impl Render for ReviewView {
         let theme = *cx.theme();
         let sides = Chrome::sides(theme.metrics.pad, window, cx);
         let page_w = Chrome::page(window, cx);
-        let available = (page_w - sides.left - sides.right).max(theme.metrics.poster * 2.);
+        let available = (page_w - theme.metrics.pad * 2.).max(theme.metrics.poster * 2.);
         let column_w = available.min(theme.metrics.poster * COLUMN_SHARE);
 
         let state = self.store.read(cx).state().cloned();

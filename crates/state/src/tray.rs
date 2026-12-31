@@ -120,9 +120,9 @@ impl TraySettingStore {
 
 /// The one line the tracker chip and the tray's now-playing entry share for
 /// whatever the tracker recognises: `"mpv · Frieren · EP 5"`, or without the
-/// episode when the file carries no marker. `None` when nothing is being
-/// tracked — no player responding, the feature off, or the session signed
-/// out — which the tray shows as "Nothing playing".
+/// episode when the window title carries no marker. `None` when nothing is
+/// being tracked — no matching foreground window, the feature off, or the
+/// session signed out — which the tray shows as "Nothing playing".
 pub fn tracker_status_label(tracking: Option<&Tracking>) -> Option<String> {
     let tracking = tracking?;
     Some(match (tracking.series.as_deref(), tracking.episode) {

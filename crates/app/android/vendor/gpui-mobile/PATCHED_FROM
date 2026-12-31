@@ -1,0 +1,9 @@
+Upstream: https://github.com/itsbalamurali/gpui-mobile
+Commit:   247d46235e3f5b09db8ef69c216d5ce3b354ce4e
+
+Local compatibility patch for AniMoe:
+- Depend on sonorahq/gpui rev 2fb8c01ae0ab4b361ccb38728fe56141eb2a66ea
+  (gpui and gpui_renderer_wgpu) instead of crates.io 0.3.0.
+- Align Platform/PlatformDispatcher/PlatformWindow with that GPUI API.
+- Update accesskit_android to 0.10.0 and its jni 0.22 API.
+- Keep touch timestamps, frame options, soft keyboard and DrawOutcome in sync.

@@ -123,7 +123,11 @@ impl RenderOnce for Radio {
                 .into_any_element(),
         };
 
+        let touch = crate::layout::compact(window);
         let mut radio = base
+            .when(touch, |this| {
+                this.min_w(crate::layout::TOUCH).min_h(crate::layout::TOUCH)
+            })
             // The mark takes no clicks itself, so the row around it stays the
             // pointer target and this node only names the state for the reader.
             // Callers name it with `name`, since the mark holds no text.

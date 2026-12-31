@@ -200,7 +200,10 @@ impl DatePicker {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = *cx.theme();
-        let cell = theme.metrics.control;
+        let cell = match crate::layout::compact_app(cx) {
+            true => crate::layout::TOUCH,
+            false => theme.metrics.control,
+        };
         let first = days_from_civil(i64::from(year), i64::from(month), 1);
         let leading = (first + 4).rem_euclid(7) as usize;
         let days = days_in_month(i64::from(year), i64::from(month)) as u8;

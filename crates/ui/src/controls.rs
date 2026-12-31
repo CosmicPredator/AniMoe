@@ -200,6 +200,7 @@ impl RenderOnce for WindowControls {
     fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let supported = window.window_controls();
         let maximized = window.is_maximized();
+        let touch = crate::layout::compact(window);
         let theme = *cx.theme();
         let overrides = std::mem::take(self.base.style());
 
@@ -261,7 +262,18 @@ impl RenderOnce for WindowControls {
                         .when_else(
                             is_windows,
                             |this| this.h_full().aspect_square().rounded_none(),
-                            |this| this.size(BUTTON).rounded(theme.radius).cursor_pointer(),
+                            |this| {
+                                let side = match touch {
+                                    true => crate::layout::TOUCH,
+                                    false => BUTTON,
+                                };
+                                this.size(side)
+                                    .when(touch, |this| {
+                                        this.min_w(crate::layout::TOUCH).min_h(crate::layout::TOUCH)
+                                    })
+                                    .rounded(theme.radius)
+                                    .cursor_pointer()
+                            },
                         )
                         .occlude()
                         .window_control_area(control.area())

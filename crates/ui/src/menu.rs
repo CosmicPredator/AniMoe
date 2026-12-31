@@ -899,6 +899,7 @@ impl RenderOnce for Menu {
         }
 
         let theme = *cx.theme();
+        let touch = crate::layout::compact(window);
         let overrides = std::mem::take(base.style());
         let panel = Trigger::default();
         let nested = hover_guard.is_some();
@@ -968,6 +969,7 @@ impl RenderOnce for Menu {
                     .flex_col()
                     .px_3()
                     .py_1()
+                    .when(touch, |this| this.min_h(crate::layout::TOUCH))
                     .child(content)
                     .into_any_element();
             }
@@ -1015,6 +1017,7 @@ impl RenderOnce for Menu {
                 .gap_3()
                 .px_3()
                 .when_else(detailed, |this| this.py_2(), |this| this.py_1())
+                .when(touch, |this| this.min_h(crate::layout::TOUCH))
                 .rounded(tucked)
                 .role(gpui::accesskit::Role::MenuItem)
                 .aria_label(label.clone())

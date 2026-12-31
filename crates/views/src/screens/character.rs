@@ -312,8 +312,10 @@ impl CharacterView {
         title_column =
             title_column.child(div().flex().flex_wrap().items_center().gap(pad).child(site));
 
+        let touch = ui::compact_app(cx);
         div()
             .flex()
+            .when_else(touch, |row| row.flex_col(), |row| row.flex_row())
             .items_start()
             .w_full()
             .min_w_0()
@@ -327,7 +329,7 @@ impl CharacterView {
                     .fallback(icons::path("icons/user.svg"))
                     .flex_none(),
             )
-            .child(title_column)
+            .child(title_column.when(touch, |col| col.w_full()))
             .into_any_element()
     }
 

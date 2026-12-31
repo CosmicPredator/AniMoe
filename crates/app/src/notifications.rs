@@ -7,21 +7,29 @@
 //! service through `notify-rust` (XDG D-Bus on Linux, NSUserNotification on
 //! macOS, Windows toast notifications on Windows).
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(not(target_os = "android"))]
+use std::path::PathBuf;
+#[cfg(target_os = "android")]
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use gpui::App;
 use state::{
-    Notification, Notifications, NotificationsEvent, notification_heading, notification_summary,
+    Notification, Notifications, NotificationsEvent, notification_context, notification_heading,
+    notification_summary,
 };
+#[cfg(not(target_os = "android"))]
 use ui::APP_NAME;
 
-/// The bundled logo used as the notification image across platforms.
+/// The bundled logo used as the notification image on desktop backends.
+#[cfg(not(target_os = "android"))]
 const NOTIFICATION_LOGO: &[u8] = include_bytes!("../../../assets/icon/dev.animoe-256.png");
 
-/// A fixed file under the data directory so every backend can read the icon
-/// without depending on the executable's unpacked location.
+/// A fixed file under the data directory so every desktop backend can read the
+/// icon without depending on the executable's unpacked location.
+#[cfg(not(target_os = "android"))]
 const ICON_FILE: &str = "notification.png";
 
 /// Desktop notification daemons such as GNOME's reject bursts of similar
@@ -31,6 +39,15 @@ const MIN_GAP: Duration = Duration::from_secs(5);
 
 /// Wires desktop notifications to the app's notification feed.
 pub fn install(data_dir: &Path, cx: &mut App) {
+    #[cfg(target_os = "android")]
+    let icon: Option<String> = {
+        let _ = data_dir;
+        if let Err(error) = gpui_mobile::packages::notifications::initialize() {
+            log::warn!("Android notification channel could not be created: {error}");
+        }
+        None
+    };
+    #[cfg(not(target_os = "android"))]
     let icon = ensure_icon(data_dir);
     let (sender, receiver) = mpsc::channel::<(String, String)>();
     spawn_worker(receiver, icon);
@@ -44,7 +61,10 @@ pub fn install(data_dir: &Path, cx: &mut App) {
         let heading = batch_heading(items);
         let body = items
             .iter()
-            .map(notification_summary)
+            .map(|item| match notification_context(item) {
+                Some(context) => format!("{}\n{context}", notification_summary(item)),
+                None => notification_summary(item),
+            })
             .collect::<Vec<_>>()
             .join("\n");
         // One batch becomes one popup: a burst of separate popups with the
@@ -96,21 +116,55 @@ fn spawn_worker(receiver: mpsc::Receiver<(String, String)>, icon: Option<String>
                         }
                     }
                 }
-                let mut notification = notify_rust::Notification::new();
-                notification.appname(APP_NAME).summary(&heading).body(&body);
-                if let Some(path) = icon.as_deref() {
-                    notification.image_path(path);
-                }
-                if let Err(error) = notification.show() {
-                    log::warn!("desktop notification could not be shown: {error}");
+                if let Err(error) = show_popup(&heading, &body, icon.as_deref()) {
+                    log::warn!("notification could not be shown: {error}");
                 }
                 last = Some(Instant::now());
             }
         });
 }
 
+/// Shows one popup through the platform's notification service.
+#[cfg(not(target_os = "android"))]
+fn show_popup(heading: &str, body: &str, icon: Option<&str>) -> Result<(), String> {
+    let mut notification = notify_rust::Notification::new();
+    notification.appname(APP_NAME).summary(heading).body(body);
+    if let Some(path) = icon {
+        notification.image_path(path);
+    }
+    notification
+        .show()
+        .map(|_| ())
+        .map_err(|error| error.to_string())
+}
+
+/// Android posts through NotificationManager using the channel initialized at
+/// startup. A process-wide id counter lets later batches replace earlier ones
+/// instead of stacking duplicates.
+#[cfg(target_os = "android")]
+fn show_popup(heading: &str, body: &str, _icon: Option<&str>) -> Result<(), String> {
+    use gpui_mobile::packages::notifications::{Notification, NotificationChannel};
+
+    static INITIALIZED: AtomicBool = AtomicBool::new(false);
+    static NEXT_ID: AtomicU32 = AtomicU32::new(1);
+    if !INITIALIZED.swap(true, Ordering::AcqRel)
+        && let Err(error) = gpui_mobile::packages::notifications::initialize()
+    {
+        log::warn!("Android notification channel could not be created: {error}");
+    }
+    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed) as i32;
+    gpui_mobile::packages::notifications::show(&Notification {
+        id,
+        title: heading.to_owned(),
+        body: body.to_owned(),
+        channel: NotificationChannel::default(),
+        payload: None,
+    })
+}
+
 /// Writes the bundled logo once into the data directory for the OS
 /// notification backend to load; failure simply omits the image.
+#[cfg(not(target_os = "android"))]
 fn ensure_icon(data_dir: &Path) -> Option<String> {
     let path: PathBuf = data_dir.join(ICON_FILE);
     if !path.is_file()

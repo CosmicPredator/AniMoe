@@ -162,6 +162,71 @@ pub fn notification_summary(notification: &Notification) -> String {
     }
 }
 
+/// The action line of a notification without its actor's name, so a row can
+/// show the actor as its heading and the action beneath it without repeating
+/// the name. When the summary fell back to context (no actor) the summary
+/// stands as it is.
+pub fn notification_action(notification: &Notification) -> String {
+    let summary = notification_summary(notification);
+    let Some(actor) = notification
+        .actor
+        .as_ref()
+        .map(|user| user.name.as_str())
+        .filter(|name| !name.is_empty())
+    else {
+        return summary;
+    };
+    match summary
+        .strip_prefix(actor)
+        .and_then(|rest| rest.strip_prefix(' '))
+    {
+        Some(action) => action.to_owned(),
+        None => summary,
+    }
+}
+
+/// The extra context a notification carries — the liked or replied-to text,
+/// a thread comment, or a submission note — when it adds something beyond
+/// the one-line summary. Rows show it as a detail line under the action;
+/// `None` when the API sent nothing or the summary already is that text.
+pub fn notification_context(notification: &Notification) -> Option<String> {
+    let raw = notification.context.join(" · ");
+    let context = raw.trim();
+    if context.is_empty() || context == notification_summary(notification) {
+        return None;
+    }
+    let plain = plain_context(context);
+    match plain.is_empty() {
+        true => None,
+        false => Some(plain),
+    }
+}
+
+/// Flattens a context preview to plain text: tags dropped, the common HTML
+/// entities decoded, and runs of whitespace collapsed so a multi-line post
+/// reads as one snippet under the notification's action line.
+fn plain_context(raw: &str) -> String {
+    let mut text = String::with_capacity(raw.len());
+    let mut in_tag = false;
+    for ch in raw.chars() {
+        match ch {
+            '<' => in_tag = true,
+            '>' if in_tag => in_tag = false,
+            _ if !in_tag => text.push(ch),
+            _ => {}
+        }
+    }
+    let decoded = text
+        .replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&#039;", "'")
+        .replace("&nbsp;", " ");
+    decoded.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 /// The heading a desktop notification shows for a notification's type.
 pub fn notification_heading(kind: NotificationKind) -> &'static str {
     match kind {
@@ -201,8 +266,8 @@ pub const NOTIFICATION_POLL: Duration = Duration::from_secs(60);
 pub const POPUP_CAP: usize = 3;
 
 /// How many recently seen notification ids the seen-set keeps. A page
-/// holds [`PAGE`] items, so fifty covers a couple of refreshes with room.
-const KNOWN_LIMIT: usize = 50;
+/// holds [`PAGE`] items, so a hundred covers a few refreshes with room.
+const KNOWN_LIMIT: usize = 100;
 
 /// The `app_state.kv` key the notification preferences persist under,
 /// next to the other `app_state` records.
@@ -267,7 +332,7 @@ pub enum NotificationsEvent {
 /// the archive.
 const PAGE: Page = Page {
     page: 1,
-    per_page: 20,
+    per_page: 30,
 };
 
 /// Load lifecycle of the feed.

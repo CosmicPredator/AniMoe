@@ -49,9 +49,16 @@ pub fn init(data_dir: &Path) -> anyhow::Result<()> {
     };
     let console_filter =
         filter(CONSOLE).map_err(|error| anyhow::anyhow!("bad {FILTER} filter: {error}"))?;
+    #[cfg(not(target_os = "android"))]
     let console = fmt::layer()
         .with_target(false)
-        .with_writer(Redacted::stderr)
+        .with_writer(|| Redacted::new(io::stderr()))
+        .with_filter(console_filter);
+    #[cfg(target_os = "android")]
+    let console = fmt::layer()
+        .with_target(false)
+        .with_ansi(false)
+        .with_writer(|| Redacted::new(Logcat))
         .with_filter(console_filter);
 
     match open_disk(data_dir) {
@@ -168,8 +175,8 @@ struct Redacted<W> {
     home: Option<String>,
 }
 
-impl Redacted<DiskWriter> {
-    fn new(inner: DiskWriter) -> Self {
+impl<W: Write> Redacted<W> {
+    fn new(inner: W) -> Self {
         Self {
             inner,
             home: home_dir(),
@@ -177,12 +184,40 @@ impl Redacted<DiskWriter> {
     }
 }
 
-impl Redacted<io::Stderr> {
-    fn stderr() -> Self {
-        Self {
-            inner: io::stderr(),
-            home: home_dir(),
+/// Console sink on Android: stderr does not reach logcat for apps, so each
+/// formatted block is written to the `animoe` tag through liblog instead.
+#[cfg(target_os = "android")]
+struct Logcat;
+
+#[cfg(target_os = "android")]
+impl Write for Logcat {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        use std::ffi::CString;
+        use std::os::raw::{c_char, c_int};
+
+        #[link(name = "log")]
+        unsafe extern "C" {
+            fn __android_log_write(prio: c_int, tag: *const c_char, text: *const c_char) -> c_int;
         }
+
+        const ANDROID_LOG_INFO: c_int = 4;
+        let text = String::from_utf8_lossy(buf);
+        let text = text.trim_end_matches(['\n', '\r']);
+        // A NUL byte ends the C string; drop any so a stray byte cannot hide
+        // the rest of the line.
+        let text: String = text.chars().filter(|c| *c != '\0').collect();
+        if let Ok(text) = CString::new(text) {
+            let tag = c"animoe";
+            // SAFETY: both pointers are valid NUL-terminated strings for the call.
+            unsafe {
+                __android_log_write(ANDROID_LOG_INFO, tag.as_ptr(), text.as_ptr());
+            }
+        }
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
     }
 }
 

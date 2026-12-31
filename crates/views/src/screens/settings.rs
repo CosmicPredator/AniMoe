@@ -23,7 +23,7 @@ use gpui::accesskit::Role;
 use gpui::prelude::*;
 use gpui::{
     AnyElement, App, ClickEvent, Context, Entity, FocusHandle, Focusable, FontWeight,
-    PathPromptOptions, Render, ScrollHandle, SharedString, Task, Window, div, img, relative,
+    PathPromptOptions, Render, ScrollHandle, SharedString, Task, Window, div, img, px, relative,
 };
 use input::{Section, Shortcut, shortcuts};
 use router::{Destination, SettingsPage};
@@ -92,11 +92,6 @@ pub(crate) struct SettingsView {
     tray: Entity<TraySettingStore>,
     /// The notifications store, for the General pane's desktop toggle.
     notifications: Entity<Notifications>,
-    /// The tracker's three text fields, committed with the chip's
-    /// parse-or-keep semantics.
-    vlc_port: Entity<Input>,
-    vlc_password: Entity<Input>,
-    mpv_socket: Entity<Input>,
     /// The storage numbers, measured when the pane asks.
     storage: StorageLoad,
     /// The pending storage measurement; replacing it cancels the last one.
@@ -177,25 +172,8 @@ impl SettingsView {
         // The General pane's start-page picker answers the preference store.
         let start_page = StartPageStore::global(cx);
         cx.observe(&start_page, |_, _, cx| cx.notify()).detach();
-        // The tracker's fields start with the stored configuration.
         let tracker = Tracker::global(cx);
         cx.observe(&tracker, |_, _, cx| cx.notify()).detach();
-        let config = tracker.read(cx).config().clone();
-        let vlc_port = cx.new(|cx| {
-            let mut input = Input::new("8080", cx).name("VLC port");
-            input.set_text(config.vlc.port.to_string(), cx);
-            input
-        });
-        let vlc_password = cx.new(|cx| {
-            let mut input = Input::new("Lua HTTP password", cx).masked();
-            input.set_text(config.vlc.password.clone(), cx);
-            input
-        });
-        let mpv_socket = cx.new(|cx| {
-            let mut input = Input::new("Socket path", cx).name("mpv socket path");
-            input.set_text(config.mpv.socket_path.clone(), cx);
-            input
-        });
         let page = match router::trail(cx).read(cx).current() {
             Destination::Settings(page) => page,
             _ => SettingsPage::General,
@@ -216,9 +194,6 @@ impl SettingsView {
             font_scrollbar,
             tray,
             notifications,
-            vlc_port,
-            vlc_password,
-            mpv_socket,
             storage: StorageLoad::Idle,
             storage_task: None,
             confirm: None,
@@ -563,7 +538,6 @@ impl SettingsView {
         let theme = *cx.theme();
         let config = self.tracker.read(cx).config().clone();
 
-        // One reconfigure helper, the chip's own shape: read, change, write.
         let tracking_switch = Switch::new("settings-tracking-enabled", config.enabled)
             .name("Track playback")
             .on_click(move |_, _, cx| {
@@ -573,51 +547,6 @@ impl SettingsView {
                     tracker.set_config(config, cx);
                 });
             });
-        let vlc_switch = Switch::new("settings-tracking-vlc", config.vlc.enabled)
-            .name("VLC")
-            .on_click(move |_, _, cx| {
-                Tracker::global(cx).update(cx, |tracker, cx| {
-                    let mut config = tracker.config().clone();
-                    config.vlc.enabled = !config.vlc.enabled;
-                    tracker.set_config(config, cx);
-                });
-            });
-        let mpv_switch = Switch::new("settings-tracking-mpv", config.mpv.enabled)
-            .name("mpv")
-            .on_click(move |_, _, cx| {
-                Tracker::global(cx).update(cx, |tracker, cx| {
-                    let mut config = tracker.config().clone();
-                    config.mpv.enabled = !config.mpv.enabled;
-                    tracker.set_config(config, cx);
-                });
-            });
-
-        let save_players = Button::new("settings-tracking-save-players")
-            .small()
-            .outline()
-            .label("Save players")
-            .on_click(cx.listener(|this, _, _, cx| {
-                // The chip's own commit semantics: a field that does not
-                // parse keeps the stored value.
-                let port = this.vlc_port.read(cx).text().trim().to_owned();
-                let password = this.vlc_password.read(cx).text().to_owned();
-                let socket = this.mpv_socket.read(cx).text().trim().to_owned();
-                Tracker::global(cx).update(cx, |tracker, cx| {
-                    let mut config = tracker.config().clone();
-                    if let Ok(port) = port.parse() {
-                        config.vlc.port = port;
-                    }
-                    config.vlc.password = password;
-                    if !socket.is_empty() {
-                        config.mpv.socket_path = socket;
-                    }
-                    tracker.set_config(config, cx);
-                });
-            }));
-
-        let port_width = theme.metrics.control * 2.5;
-        let password_width = theme.metrics.control * 5.;
-        let fields_width = port_width + password_width + theme.metrics.pad;
 
         div()
             .flex()
@@ -628,57 +557,10 @@ impl SettingsView {
                     "Track playback",
                     vec![setting(
                         "Tracking",
-                        "Detects what mpv or VLC is playing and updates the \
-                         episode automatically once you are near the end.",
+                        "Detects the anime playing in your foreground window — in any desktop player or browser — and updates the episode once you have watched enough of it. Reads active window titles on Windows, X11, and Wayland desktops that expose the focused window.",
                         tracking_switch,
                         cx,
                     )],
-                    cx,
-                ),
-                section_action(
-                    "Players",
-                    Some(save_players.into_any_element()),
-                    vec![
-                        setting(
-                            "VLC",
-                            "Reads playback from VLC's Lua HTTP interface.",
-                            div()
-                                .flex()
-                                .flex_wrap()
-                                .items_center()
-                                .justify_end()
-                                .gap(theme.metrics.pad)
-                                .child(vlc_switch)
-                                .child(
-                                    div()
-                                        .w(port_width)
-                                        .child(Field::new(&self.vlc_port, cx).label("Port")),
-                                )
-                                .child(
-                                    div().w(password_width).child(
-                                        Field::new(&self.vlc_password, cx).label("Password"),
-                                    ),
-                                ),
-                            cx,
-                        ),
-                        setting(
-                            "mpv",
-                            "Reads playback from mpv's JSON IPC socket.",
-                            div()
-                                .flex()
-                                .flex_wrap()
-                                .items_center()
-                                .justify_end()
-                                .gap(theme.metrics.pad)
-                                .child(mpv_switch)
-                                .child(
-                                    div().w(fields_width).child(
-                                        Field::new(&self.mpv_socket, cx).label("Socket path"),
-                                    ),
-                                ),
-                            cx,
-                        ),
-                    ],
                     cx,
                 ),
                 section(
@@ -686,8 +568,13 @@ impl SettingsView {
                     vec![setting(
                         "Save at",
                         format!(
-                            "Saves the episode once playback passes this point, in steps of \
-                             {THRESHOLD_STEP}, between 50% and 95%."
+                            "Saves the episode once you have watched this share of its \
+                             runtime (the episode length from AniList, or {} minutes when \
+                             unknown), in steps of {}, between {}% and {}%.",
+                            state::DEFAULT_EPISODE_MINUTES,
+                            THRESHOLD_STEP,
+                            state::THRESHOLD_MIN,
+                            state::THRESHOLD_MAX
                         ),
                         div()
                             .flex()
@@ -738,6 +625,7 @@ impl SettingsView {
         let tint = self.appearance.read(cx).tint();
         let stillness = self.appearance.read(cx).stillness();
         let pace = self.appearance.read(cx).pace();
+        let scale = self.appearance.read(cx).scale();
 
         // Font family: the bundled Inter default, then every installed family
         // filtered by the menu's search field. A saved family the system no
@@ -877,6 +765,27 @@ impl SettingsView {
                     appearance.set_font(appearance.look().font + SCALE_STEP, cx)
                 })
             });
+        let appearance = self.appearance.clone();
+        let scale_smaller =
+            IconButton::new("settings-scale-smaller", icons::path("icons/minus.svg"))
+                .small()
+                .tooltip("Smaller")
+                .disabled(scale <= ui::MIN_SCALE)
+                .on_click(move |_, _, cx| {
+                    appearance.update(cx, |appearance, cx| {
+                        appearance.set_scale(appearance.scale() - ui::SCALE_STEP, cx)
+                    })
+                });
+        let appearance = self.appearance.clone();
+        let scale_larger = IconButton::new("settings-scale-larger", icons::path("icons/plus.svg"))
+            .small()
+            .tooltip("Larger")
+            .disabled(scale >= ui::MAX_SCALE)
+            .on_click(move |_, _, cx| {
+                appearance.update(cx, |appearance, cx| {
+                    appearance.set_scale(appearance.scale() + ui::SCALE_STEP, cx)
+                })
+            });
 
         div()
             .flex()
@@ -917,11 +826,32 @@ impl SettingsView {
                                         .flex()
                                         .justify_center()
                                         .child(Label::new(SharedString::from(format!(
-                                            "{:.0}",
+                                            "{:.1}",
                                             look.font
                                         )))),
                                 )
                                 .child(larger),
+                            cx,
+                        ),
+                        setting(
+                            "App scale",
+                            "Scales the whole interface, including spacing and icons.",
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .child(scale_smaller)
+                                .child(
+                                    div()
+                                        .w(theme.metrics.control)
+                                        .flex()
+                                        .justify_center()
+                                        .child(Label::new(SharedString::from(format!(
+                                            "{:.0}%",
+                                            (scale * 100.).round()
+                                        )))),
+                                )
+                                .child(scale_larger),
                             cx,
                         ),
                     ],
@@ -1733,6 +1663,7 @@ fn section_action(
         .child(
             div()
                 .flex()
+                .flex_wrap()
                 .items_center()
                 .justify_between()
                 .gap(theme.metrics.pad)
@@ -1763,44 +1694,52 @@ fn setting(
 ) -> AnyElement {
     let theme = *cx.theme();
     let description = description.into();
+    let touch = ui::compact_app(cx);
+    let label = div()
+        .flex()
+        .flex_col()
+        .when_else(
+            touch,
+            |column| column.w_full().min_w_0(),
+            |column| column.flex_1().min_w(px(180.)),
+        )
+        .gap(theme.metrics.pad / 4.)
+        .child(
+            Label::new(name)
+                .text_size(theme.text(Text::Body))
+                .font_weight(gpui::FontWeight::MEDIUM)
+                .text_color(theme.foreground),
+        )
+        .when(!description.is_empty(), |column| {
+            column.child(
+                Label::new(description)
+                    .text_size(theme.text(Text::Small))
+                    .text_color(theme.muted_foreground),
+            )
+        });
+    let control = div()
+        .flex()
+        .flex_none()
+        .flex_wrap()
+        .items_center()
+        .when_else(
+            touch,
+            |row| row.w_full().justify_start(),
+            |row| row.justify_end(),
+        )
+        .gap(theme.metrics.pad)
+        .max_w_full()
+        .child(control);
     div()
         .flex()
-        .items_center()
+        .when_else(touch, |row| row.flex_col(), |row| row.flex_wrap())
+        .items_start()
         .justify_between()
         .gap(theme.metrics.inset)
         .w_full()
         .min_w_0()
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .flex_1()
-                .min_w_0()
-                .gap(theme.metrics.pad / 4.)
-                .child(
-                    Label::new(name)
-                        .text_size(theme.text(Text::Body))
-                        .font_weight(gpui::FontWeight::MEDIUM)
-                        .text_color(theme.foreground),
-                )
-                .when(!description.is_empty(), |column| {
-                    column.child(
-                        Label::new(description)
-                            .text_size(theme.text(Text::Small))
-                            .text_color(theme.muted_foreground),
-                    )
-                }),
-        )
-        .child(
-            div()
-                .flex()
-                .flex_none()
-                .flex_wrap()
-                .items_center()
-                .justify_end()
-                .gap(theme.metrics.pad)
-                .child(control),
-        )
+        .child(label)
+        .child(control)
         .into_any_element()
 }
 

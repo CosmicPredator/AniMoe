@@ -1,0 +1,79 @@
+apply plugin: "com.android.application"
+
+def animoeAbis = project.hasProperty("animoeAbis")
+        ? project.property("animoeAbis").toString().split(",").collect { it.trim() }
+        : ["arm64-v8a"]
+
+android {
+    namespace "dev.animoe"
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "dev.animoe"
+        minSdk 29
+        targetSdk 35
+        versionCode 1
+        versionName "0.1.0"
+
+        ndk {
+            abiFilters += animoeAbis
+        }
+
+        manifestPlaceholders = [nativeLibraryName: "animoe_android"]
+    }
+
+    sourceSets {
+        main {
+            manifest.srcFile "src/main/AndroidManifest.xml"
+            java.srcDirs = [
+                "src/main/java",
+                "../../java",
+                "../../vendor/gpui-mobile/src/android/java",
+                "../../vendor/gpui-mobile/src/packages/clipboard/java",
+                "../../vendor/gpui-mobile/src/packages/notifications/java",
+            ]
+            // GpuiActivity only adds an AndroidX splash screen; AniMoe uses its
+            // own GpuiInputActivity subclass.
+            java.exclude "**/GpuiActivity.java"
+            jniLibs.srcDirs = ["src/main/jniLibs"]
+            res.srcDirs = ["src/main/res"]
+        }
+    }
+
+    buildTypes {
+        debug {
+            debuggable true
+            jniDebuggable true
+        }
+        release {
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
+
+    lint {
+        abortOnError = false
+        checkReleaseBuilds = false
+    }
+}
+
+dependencies {
+    // JVM half of rustls-platform-verifier. Must match the Cargo.lock
+    // version (rustls-platform-verifier-android 0.2.0); vendored from the
+    // upstream maven-archive branch so the build needs no extra repository.
+    implementation files("libs/rustls-platform-verifier-0.2.0.aar")
+    // The verifier AAR is compiled from Kotlin and does not declare the
+    // stdlib in its POM; without it CertificateVerifier fails to link.
+    implementation "org.jetbrains.kotlin:kotlin-stdlib:2.2.20"
+}

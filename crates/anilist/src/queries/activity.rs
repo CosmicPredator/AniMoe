@@ -6,13 +6,18 @@
 use serde::Serialize;
 
 /// The activity feed query. A `ListActivity`'s media is selected through
-/// the minimal `MediaThumb` fragment rather than the full `MediaCard`:
-/// activity rows only read the media id and kind, its title variants and
-/// its cover, so the heavier score/genre/banner fields would bloat the
-/// hottest sign-in query for data no row displays.
+/// the lightweight `MediaThumb` fragment rather than the full `MediaCard`:
+/// activity rows read the media id and kind, its title variants, cover,
+/// format, total length, average score and season year, so the heavier
+/// genre/banner/description fields stay out of the hottest sign-in query.
 pub(crate) const ACTIVITY_FEED: &str = "fragment MediaThumb on Media {
   id
   type
+  format
+  episodes
+  chapters
+  averageScore
+  seasonYear
   title { romaji english native userPreferred }
   coverImage { extraLarge large medium color }
 }

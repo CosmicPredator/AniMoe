@@ -364,6 +364,7 @@ impl RenderOnce for Card {
         } = self;
 
         let theme = *cx.theme();
+        let touch = crate::layout::compact(window);
         let inset = theme.metrics.pad;
         let height = snapped(theme.metrics.list_row, window);
         let listed = art.is_none() && tile.is_none();
@@ -570,8 +571,9 @@ impl RenderOnce for Card {
                 div()
                     .id("card-action")
                     .flex_none()
-                    .map(|this| match collapsed {
-                        true => this
+                    .map(|this| match (touch, collapsed) {
+                        (true, _) => this.visible(),
+                        (false, true) => this
                             .overflow_hidden()
                             .invisible()
                             // Keep the action in prepaint even when it takes no space.
@@ -588,7 +590,7 @@ impl RenderOnce for Card {
                                     })
                                 },
                             ),
-                        false => this
+                        (false, false) => this
                             .invisible()
                             .group_hover(CARD_GROUP, |style| style.visible()),
                     })

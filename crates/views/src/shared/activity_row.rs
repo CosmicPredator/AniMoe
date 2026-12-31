@@ -16,7 +16,6 @@ use std::sync::Arc;
 use gpui::prelude::*;
 use gpui::{
     AnyElement, App, ClickEvent, ElementId, Entity, IntoElement, Pixels, SharedString, Window, div,
-    px,
 };
 use state::{Activity, ActivityFeed, ActivityScope};
 use ui::ActiveTheme as _;
@@ -24,16 +23,7 @@ use ui::ActiveTheme as _;
 use crate::chrome::toasts::{ToastRequest, ToastStack};
 use crate::shared::markdown::Markdown;
 use crate::shared::{RowFace, row_face};
-use ui::{Label, Text};
-
-/// How a row draws user-authored text: the title bar's panel keeps one
-/// truncated plain line, while the Home band renders the app's native
-/// markdown so formatting, links, spoilers and lists read properly.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum ContentMode {
-    Compact,
-    Rich,
-}
+use ui::{LEADING, Label, Text};
 
 /// How close to the end of an activity pane counts as reaching for the next
 /// page: two small controls' worth of travel.
@@ -73,12 +63,6 @@ pub(crate) fn author(activity: &Activity) -> Option<&state::UserSummary> {
     }
 }
 
-/// The first line of a text, so a multi-line post reads as one row. The
-/// full text stays behind the entry's own page.
-pub(crate) fn one_line(text: &str) -> String {
-    text.lines().next().unwrap_or_default().to_owned()
-}
-
 /// The summary of a list activity: what the status and progress said about
 /// the work, as "watched episode 12 — Frieren", titled in the account's
 /// chosen language.
@@ -102,6 +86,55 @@ pub(crate) fn list_summary(
         (false, None) => done,
         (true, Some(title)) => title,
         (true, None) => "List activity".to_owned(),
+    }
+}
+
+/// The short format label a list activity's detail line carries, including
+/// the manga formats the shared filter labels leave to the kind.
+fn format_word(format: state::MediaFormat, kind: state::MediaKind) -> Option<&'static str> {
+    match format {
+        state::MediaFormat::Tv => Some("TV"),
+        state::MediaFormat::TvShort => Some("TV Short"),
+        state::MediaFormat::Movie => Some("Movie"),
+        state::MediaFormat::Special => Some("Special"),
+        state::MediaFormat::Ova => Some("OVA"),
+        state::MediaFormat::Ona => Some("ONA"),
+        state::MediaFormat::Music => Some("Music"),
+        state::MediaFormat::Manga => Some("Manga"),
+        state::MediaFormat::Novel => Some("Novel"),
+        state::MediaFormat::OneShot => Some("One Shot"),
+        state::MediaFormat::Unknown => match kind {
+            state::MediaKind::Anime => None,
+            state::MediaKind::Manga => Some("Manga"),
+        },
+    }
+}
+
+/// The detail line under a list activity's summary: format, total length
+/// and average score, from the lightweight fields the feed selects.
+fn list_detail(media: &state::Media) -> Option<String> {
+    let mut parts: Vec<String> = Vec::new();
+    if let Some(format) = format_word(media.format, media.kind) {
+        parts.push(format.to_owned());
+    }
+    match media.kind {
+        state::MediaKind::Anime => {
+            if let Some(episodes) = media.episodes {
+                parts.push(format!("{episodes} episodes"));
+            }
+        }
+        state::MediaKind::Manga => {
+            if let Some(chapters) = media.chapters {
+                parts.push(format!("{chapters} chapters"));
+            }
+        }
+    }
+    if let Some(score) = media.average_score {
+        parts.push(format!("{score}%"));
+    }
+    match parts.is_empty() {
+        true => None,
+        false => Some(parts.join(" · ")),
     }
 }
 
@@ -171,7 +204,6 @@ pub(crate) fn activity_row_content(
     cx: &App,
     toasts: &Entity<ToastStack>,
     face_size: Pixels,
-    mode: ContentMode,
     on_open: Option<OnOpen>,
 ) -> AnyElement {
     let theme = *cx.theme();
@@ -215,6 +247,30 @@ pub(crate) fn activity_row_content(
         ),
     };
 
+    // The detail line adds what the body cannot show: a list entry's work
+    // metadata, a message's recipient, or a pinned marker.
+    let detail = match activity {
+        Activity::List {
+            media: Some(media), ..
+        } => list_detail(media),
+        Activity::Message {
+            recipient: Some(recipient),
+            is_private,
+            ..
+        } if !recipient.name.is_empty() => Some(format!(
+            "{} {}",
+            match is_private {
+                true => "Private message to",
+                false => "Message to",
+            },
+            recipient.name
+        )),
+        Activity::Text {
+            is_pinned: true, ..
+        } => Some("Pinned".to_owned()),
+        _ => None,
+    };
+
     // The leading face, at this row's size; a faceless row draws the kind's
     // icon itself, the way a bare menu row does.
     let face = match row_face(cover, avatar, icon, face_size) {
@@ -229,14 +285,15 @@ pub(crate) fn activity_row_content(
         .map(|author| author.name.clone())
         .unwrap_or_else(|| "AniList".to_owned());
     let time = ago(activity_stamp(activity));
+    let gap = pad * 1.5;
+    let stack_gap = pad / 2.;
 
     // The action line: enriched user text renders through the native
-    // markdown view in rich mode, keeping its links and spoilers clickable;
-    // list summaries and compact rows keep the single truncated line that
-    // opens `on_open` (the media page for list entries, the AniList page
-    // otherwise).
-    let action = match (mode, body) {
-        (ContentMode::Rich, Body::Text(source)) => {
+    // markdown view, keeping its links and spoilers clickable; list
+    // summaries wrap across lines and open `on_open` (the media page for
+    // list entries, the AniList page otherwise).
+    let action = match body {
+        Body::Text(source) => {
             let markdown_id = ElementId::NamedChild(Arc::new(key.clone()), "rich-text".into());
             div()
                 .w_full()
@@ -245,21 +302,18 @@ pub(crate) fn activity_row_content(
                 .flex_col()
                 .child(
                     Markdown::new(markdown_id, source)
-                        .size(Text::Small)
+                        .size(Text::Body)
                         .into_any_element(),
                 )
                 .into_any_element()
         }
-        (_, body) => {
-            let summary = match body {
-                Body::Text(text) => one_line(text),
-                Body::Summary(summary) => summary,
-            };
+        Body::Summary(summary) => {
             let mut action = div()
                 .id(SharedString::from(format!("{key}-action")))
+                .w_full()
                 .min_w_0()
-                .truncate()
-                .text_size(theme.text(Text::Small))
+                .text_size(theme.text(Text::Body))
+                .line_height(gpui::relative(LEADING))
                 .child(summary);
             if let Some(on_open) = on_open {
                 action = action.cursor_pointer().on_click(move |event, window, cx| {
@@ -336,7 +390,7 @@ pub(crate) fn activity_row_content(
     div()
         .flex()
         .items_start()
-        .gap(pad)
+        .gap(gap)
         .w_full()
         .min_w_0()
         .child(match face {
@@ -349,7 +403,7 @@ pub(crate) fn activity_row_content(
                 .min_w_0()
                 .flex()
                 .flex_col()
-                .gap(px(2.))
+                .gap(stack_gap)
                 .child(
                     div()
                         .flex()
@@ -360,8 +414,8 @@ pub(crate) fn activity_row_content(
                             div()
                                 .min_w_0()
                                 .truncate()
-                                .text_size(theme.text(ui::Text::Small))
-                                .font_weight(gpui::FontWeight::MEDIUM)
+                                .text_size(theme.text(Text::Body))
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
                                 .child(name),
                         )
                         .when_some(time, |line, time| {
@@ -376,11 +430,23 @@ pub(crate) fn activity_row_content(
                         }),
                 )
                 .child(action)
+                .when_some(detail, |column, detail| {
+                    column.child(
+                        div()
+                            .w_full()
+                            .min_w_0()
+                            .line_clamp(2)
+                            .text_size(theme.text(Text::Tiny))
+                            .line_height(gpui::relative(LEADING))
+                            .text_color(theme.muted_foreground)
+                            .child(detail),
+                    )
+                })
                 .child(
                     div()
                         .flex()
                         .items_center()
-                        .gap(px(6.))
+                        .gap(pad)
                         .child(like)
                         .children(replies)
                         .child(share),

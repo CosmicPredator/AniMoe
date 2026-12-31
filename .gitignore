@@ -17,3 +17,11 @@ __pycache__/
 *.log
 .DS_Store
 Thumbs.db
+
+# Android build output
+/crates/app/android/target/
+/crates/app/android/gradle/.gradle/
+/crates/app/android/gradle/build/
+/crates/app/android/gradle/app/build/
+/crates/app/android/gradle/local.properties
+/crates/app/android/gradle/app/src/main/jniLibs/

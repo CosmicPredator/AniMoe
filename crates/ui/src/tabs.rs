@@ -260,6 +260,7 @@ impl RenderOnce for TabBar {
         // Concentric corners: the items sit one padding inside the bar.
         let radius = (rounding - rem * PAD).max(px(0.));
         let capped = overrides.max_size.width.is_some();
+        let touch = crate::layout::compact(window);
         let moving = animates(cx);
         let rails = capped.then(|| {
             let rail = window.use_keyed_state((id.clone(), "rail"), cx, |_, _| Rail::new());
@@ -295,6 +296,7 @@ impl RenderOnce for TabBar {
             .role(gpui::accesskit::Role::TabList)
             .when_some(name, |row, name| row.aria_label(name))
             .flex()
+            .when(touch, |row| row.flex_wrap())
             .items_center()
             .gap_1()
             .min_w_0()

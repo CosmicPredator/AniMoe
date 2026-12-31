@@ -1,15 +1,15 @@
 //! The tracker chip: the small floating indicator at the workspace's foot,
-//! visible only while playback tracking is on. It names the player and what
-//! it matched, spins while the player runs, and opens a popover with the
-//! detected entry, an editor shortcut and — until the Settings pane lands —
-//! every control the tracker has.
+//! visible only while playback tracking is on. It names the foreground app
+//! and what it matched, spins while the matched window is active, and opens
+//! a popover with the detected entry, watch progress, an editor shortcut and
+//! the tracker's controls.
 
 use gpui::accesskit::Role;
 use gpui::prelude::*;
-use gpui::{App, ClickEvent, Context, Div, Entity, IntoElement, Render, Stateful, Window, div};
+use gpui::{App, ClickEvent, Context, Div, IntoElement, Render, Stateful, Window, div};
 use router::{Destination, LibraryTab, MediaKind};
 use state::{MediaId, MediaListStatus, THRESHOLD_STEP, Tracker, TrackerConfig, Tracking};
-use ui::{ActiveTheme as _, Button, Checkbox, Input, Spinner};
+use ui::{ActiveTheme as _, Button, Checkbox, Spinner};
 
 use crate::LibraryView;
 
@@ -19,38 +19,14 @@ const POPOVER_WIDTH: f32 = 26.;
 /// The workspace's floating tracker chip.
 pub struct TrackerChip {
     open: bool,
-    vlc_port: Entity<Input>,
-    vlc_password: Entity<Input>,
-    mpv_socket: Entity<Input>,
 }
 
 impl TrackerChip {
     pub fn new(cx: &mut Context<Self>) -> Self {
-        let config = Tracker::global(cx).read(cx).config().clone();
-        let vlc_port = cx.new(|cx| {
-            let mut input = Input::new("VLC port", cx);
-            input.set_text(config.vlc.port.to_string(), cx);
-            input
-        });
-        let vlc_password = cx.new(|cx| {
-            let mut input = Input::new("VLC password", cx).masked();
-            input.set_text(config.vlc.password.clone(), cx);
-            input
-        });
-        let mpv_socket = cx.new(|cx| {
-            let mut input = Input::new("mpv socket path", cx);
-            input.set_text(config.mpv.socket_path.clone(), cx);
-            input
-        });
         // The tracker's state is what paints this view; follow it.
         cx.observe(&Tracker::global(cx), |_, _, cx| cx.notify())
             .detach();
-        Self {
-            open: false,
-            vlc_port,
-            vlc_password,
-            mpv_socket,
-        }
+        Self { open: false }
     }
 
     /// Applies `change` to the tracker's configuration, persisting it.
@@ -58,27 +34,6 @@ impl TrackerChip {
         let mut config = Tracker::global(cx).read(cx).config().clone();
         change(&mut config);
         Tracker::global(cx).update(cx, |tracker, cx| tracker.set_config(config, cx));
-    }
-
-    /// Commits the three text fields (VLC port, VLC password, mpv socket)
-    /// into the configuration. A field that does not parse (an empty port, an
-    /// empty socket path) keeps the stored value.
-    fn save_players(&mut self, cx: &mut App) {
-        let port = self.vlc_port.read(cx).text().trim().to_owned();
-        let password = self.vlc_password.read(cx).text().to_owned();
-        let socket = self.mpv_socket.read(cx).text().trim().to_owned();
-        self.reconfigure(
-            |config| {
-                if let Ok(port) = port.parse() {
-                    config.vlc.port = port;
-                }
-                config.vlc.password = password;
-                if !socket.is_empty() {
-                    config.mpv.socket_path = socket;
-                }
-            },
-            cx,
-        );
     }
 
     /// Navigates to the anime library and opens the entry's editor, the same
@@ -159,8 +114,8 @@ impl TrackerChip {
         let pad = theme.metrics.pad;
         let width = theme.font_size * POPOVER_WIDTH;
 
-        // The detected entry's line, and where the file stands against the
-        // threshold. An entry already at or past the file's span — or no
+        // The detected entry's line, and where the session stands against the
+        // threshold. An entry already at or past the window's span — or no
         // match at all — can never be written, and says so.
         let detected = div()
             .flex()
@@ -197,7 +152,12 @@ impl TrackerChip {
                             } else if at_threshold {
                                 "at threshold".to_owned()
                             } else {
-                                format!("{:.0}%", tracking.fraction * 100.)
+                                format!(
+                                    "{:.0}% · {} / {}",
+                                    tracking.fraction * 100.,
+                                    clock(tracking.watched_seconds),
+                                    clock(tracking.episode_seconds),
+                                )
                             };
                             [span, progress, state]
                                 .into_iter()
@@ -205,9 +165,18 @@ impl TrackerChip {
                                 .collect::<Vec<_>>()
                                 .join(" · ")
                         }
-                        None => "no player is responding".to_owned(),
+                        None => "no matching anime in the foreground window".to_owned(),
                     }),
-            );
+            )
+            .when_some(tracking, |column, tracking| {
+                column.child(
+                    div()
+                        .text_color(theme.muted_foreground)
+                        .text_size(theme.font_size * 0.75)
+                        .line_clamp(2)
+                        .child(format!("{} · {}", tracking.player, tracking.file_title)),
+                )
+            });
 
         div()
             .id("tracker-popover")
@@ -254,64 +223,12 @@ impl TrackerChip {
             .child(
                 div()
                     .flex()
-                    .flex_col()
-                    .gap(pad * 1.5)
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(pad * 1.5)
-                            .child(
-                                Checkbox::new("tracker-vlc", config.vlc.enabled)
-                                    .label("VLC")
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.reconfigure(
-                                            |config| config.vlc.enabled = !config.vlc.enabled,
-                                            cx,
-                                        );
-                                        cx.notify();
-                                    })),
-                            )
-                            .child(self.vlc_port.clone())
-                            .child(self.vlc_password.clone()),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(pad * 1.5)
-                            .child(
-                                Checkbox::new("tracker-mpv", config.mpv.enabled)
-                                    .label("mpv")
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.reconfigure(
-                                            |config| config.mpv.enabled = !config.mpv.enabled,
-                                            cx,
-                                        );
-                                        cx.notify();
-                                    })),
-                            )
-                            .child(self.mpv_socket.clone()),
-                    )
-                    .child(
-                        Button::new("tracker-save-players")
-                            .ghost()
-                            .label("Save players")
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.save_players(cx);
-                                cx.notify();
-                            })),
-                    ),
-            )
-            .child(
-                div()
-                    .flex()
                     .items_center()
                     .gap(pad * 1.5)
                     .child(
                         div()
                             .text_color(theme.muted_foreground)
-                            .child(format!("Threshold {}%", config.threshold)),
+                            .child(format!("Save at {}%", config.threshold)),
                     )
                     .child(
                         Button::new("tracker-threshold-down")
@@ -335,6 +252,12 @@ impl TrackerChip {
                     ),
             )
     }
+}
+
+/// Clock text for a watch duration: `m:ss`.
+fn clock(seconds: f64) -> String {
+    let total = seconds.max(0.).round() as u64;
+    format!("{}:{:02}", total / 60, total % 60)
 }
 
 impl Render for TrackerChip {

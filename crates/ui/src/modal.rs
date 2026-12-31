@@ -340,13 +340,21 @@ impl RenderOnce for Modal {
         // coordinates and deferred, so a page with chrome floating over it cannot cover the
         // modal or crop it. The scrim dims the title bar with the rest of the window, and the
         // panel centres in the room under the bar.
-        let chrome = snapped(theme.metrics.title_bar, window);
+        let touch = crate::layout::compact(window);
+        let chrome = match touch {
+            true => crate::layout::TOUCH,
+            false => snapped(theme.metrics.title_bar, window),
+        };
         let viewport = window.viewport_size();
+        let edge = match touch {
+            true => theme.metrics.pad,
+            false => theme.metrics.inset,
+        };
         let frame = div()
             .w(viewport.width)
             .h(viewport.height)
-            .p(theme.metrics.inset)
-            .pt(chrome + theme.metrics.inset)
+            .p(edge)
+            .pt(chrome + edge)
             .flex()
             .items_center()
             .justify_center()
@@ -378,7 +386,11 @@ impl RenderOnce for Modal {
                     .when_some(about, |this, detail| this.aria_description(detail))
                     .relative()
                     .occlude()
-                    .w(theme.metrics.poster * WIDTH)
+                    .when_else(
+                        touch,
+                        |this| this.w_full(),
+                        |this| this.w(theme.metrics.poster * WIDTH),
+                    )
                     .max_w_full()
                     .max_h_full()
                     .flex()
@@ -431,8 +443,9 @@ impl RenderOnce for Modal {
                             .absolute()
                             .top(CLOSE_INSET)
                             .right(CLOSE_INSET)
-                            .opacity(CLOSE_FADE)
-                            .hover(|this| this.opacity(1.))
+                            .when(!touch, |this| {
+                                this.opacity(CLOSE_FADE).hover(|this| this.opacity(1.))
+                            })
                             .child(
                                 Button::new("modal-close")
                                     .icon("icons/x.svg")

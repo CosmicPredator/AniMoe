@@ -161,7 +161,11 @@ impl RenderOnce for Checkbox {
             false => square.bg(box_is).border_color(edge_is).into_any_element(),
         };
 
+        let touch = crate::layout::compact(window);
         let mut checkbox = base
+            .when(touch, |this| {
+                this.min_w(crate::layout::TOUCH).min_h(crate::layout::TOUCH)
+            })
             .when(announced, |this| {
                 this.role(gpui::accesskit::Role::CheckBox)
                     .aria_toggled(gpui::accesskit::Toggled::from(checked))

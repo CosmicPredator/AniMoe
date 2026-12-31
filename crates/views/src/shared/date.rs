@@ -51,3 +51,19 @@ pub(crate) fn calendar_date(seconds: u64) -> String {
         MONTHS[(month as usize).clamp(1, 12) - 1]
     )
 }
+
+/// The signed-in account's stored timezone offset, as seconds (`-?HH:MM` over UTC).
+pub(crate) fn timezone_offset(cx: &gpui::App) -> Option<i64> {
+    use state::Session;
+    let timezone = Session::global(cx)
+        .read(cx)
+        .viewer()
+        .and_then(|viewer| viewer.options.timezone.as_deref())?;
+    let (sign, rest) = match timezone.as_bytes().first()? {
+        b'-' => (-1i64, &timezone[1..]),
+        b'+' => (1, &timezone[1..]),
+        _ => (1, timezone),
+    };
+    let (hours, minutes) = rest.split_once(':')?;
+    Some(sign * (hours.parse::<i64>().ok()? * 3_600 + minutes.parse::<i64>().ok()? * 60))
+}

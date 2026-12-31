@@ -6,12 +6,13 @@
 mod layout;
 
 use std::ops::Range;
+use std::time::Duration;
 
 use gpui::prelude::*;
 use gpui::{
     App, Bounds, BoxShadow, ClipboardItem, ClipboardKind, Context, CursorStyle, EntityInputHandler,
     FocusHandle, Focusable, KeyDownEvent, MouseButton, MouseDownEvent, MouseUpEvent, Pixels, Point,
-    SharedString, UTF16Selection, Window, div, point, size,
+    SharedString, Task, UTF16Selection, Window, div, point, size,
 };
 
 use super::element::{FOCUS_EDGE, FOCUS_RING, GAP, INSET, RING_WIDTH};
@@ -23,7 +24,9 @@ use super::{
     word_at,
 };
 use crate::form::Submit;
+use crate::menu::{Menu, MenuItem};
 use crate::motion::{animates, mix};
+use crate::popup::Popup;
 use crate::theme::ActiveTheme as _;
 use layout::Lines;
 
@@ -47,6 +50,10 @@ pub struct TextArea {
     /// How far the text is scrolled up under the field.
     scroll: Pixels,
     selecting: bool,
+    /// Where the edit menu is open, when it is.
+    context_menu: Option<Point<Pixels>>,
+    /// The pending touch long-press that opens the edit menu.
+    long_press: Option<Task<()>>,
     /// When the focus ring last came or went, so the render can fade it between the two.
     ring: crate::motion::Movement,
 }
@@ -65,6 +72,8 @@ impl TextArea {
             bounds: None,
             scroll: Pixels::ZERO,
             selecting: false,
+            context_menu: None,
+            long_press: None,
             ring: crate::motion::Movement::new(false),
         }
     }
@@ -308,7 +317,26 @@ impl TextArea {
     ) {
         cx.stop_propagation();
         self.focus(window, cx);
+        self.context_menu = None;
+        self.long_press = None;
         self.selecting = true;
+        if crate::layout::compact_app(cx) {
+            let weak = cx.weak_entity();
+            let at = event.position;
+            self.long_press = Some(cx.spawn(async move |_, cx| {
+                cx.background_executor()
+                    .timer(Duration::from_millis(450))
+                    .await;
+                weak.update(cx, |this, cx| {
+                    if this.selecting && this.context_menu.is_none() {
+                        this.selecting = false;
+                        this.context_menu = Some(at);
+                        cx.notify();
+                    }
+                })
+                .ok();
+            }));
+        }
         let offset = self.offset_for(event.position);
         match (event.click_count, event.modifiers.shift) {
             (0 | 1, true) => self.select_to(offset, cx),
@@ -324,11 +352,13 @@ impl TextArea {
 
     fn on_mouse_up(&mut self, _: &MouseUpEvent, _: &mut Window, _: &mut Context<Self>) {
         self.selecting = false;
+        self.long_press = None;
     }
 
     /// Extends a drag selection to the text under `position`, which may lie outside the field.
     fn drag_to(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
         if self.selecting {
+            self.long_press = None;
             let offset = self.offset_for(position);
             self.select_to(offset, cx);
         }
@@ -508,6 +538,60 @@ impl Render for TextArea {
             None => f32::from(u8::from(focused)),
         };
         let edge = mix(theme.border, theme.primary.opacity(FOCUS_EDGE), shown);
+        let context_menu = self.context_menu.map(|position| {
+            let paste = cx
+                .read_clipboard(ClipboardKind::Standard)
+                .and_then(|item| item.text())
+                .is_some();
+            let empty = self.selected_range.is_empty();
+            Popup::new(
+                position,
+                Menu::new("textarea-context-menu")
+                    .item(
+                        MenuItem::new("textarea-cut", "Cut")
+                            .icon("icons/scissors.svg")
+                            .when(empty, MenuItem::disabled)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.cut(&Cut, window, cx);
+                                this.context_menu = None;
+                                cx.notify();
+                            })),
+                    )
+                    .item(
+                        MenuItem::new("textarea-copy", "Copy")
+                            .icon("icons/copy.svg")
+                            .when(empty, MenuItem::disabled)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.copy(&Copy, window, cx);
+                                this.context_menu = None;
+                                cx.notify();
+                            })),
+                    )
+                    .item(
+                        MenuItem::new("textarea-paste", "Paste")
+                            .icon("icons/clipboard-paste.svg")
+                            .when(!paste, MenuItem::disabled)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.paste(&Paste, window, cx);
+                                this.context_menu = None;
+                                cx.notify();
+                            })),
+                    )
+                    .item(
+                        MenuItem::new("textarea-select-all", "Select all")
+                            .icon("icons/text-select.svg")
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.select_all(&SelectAll, window, cx);
+                                this.context_menu = None;
+                                cx.notify();
+                            })),
+                    ),
+            )
+            .on_close(cx.listener(|this, _, _, cx| {
+                this.context_menu = None;
+                cx.notify();
+            }))
+        });
         let ring = (shown > 0.).then(|| BoxShadow {
             color: theme.primary.opacity(FOCUS_RING * shown),
             offset: point(Pixels::ZERO, Pixels::ZERO),
@@ -526,6 +610,9 @@ impl Render for TextArea {
                 }),
             })
             .w_full()
+            .when(crate::layout::compact(window), |this| {
+                this.min_h(crate::layout::TOUCH)
+            })
             .px(gpui::rems(INSET))
             .py(gpui::rems(GAP))
             .rounded(theme.radius)
@@ -561,8 +648,19 @@ impl Render for TextArea {
             .on_action(cx.listener(Self::submit))
             .on_key_down(cx.listener(Self::key_down))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
+                    this.focus(window, cx);
+                    this.long_press = None;
+                    this.context_menu = Some(event.position);
+                    cx.notify();
+                }),
+            )
             .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .child(layout::Text { area: cx.entity() })
+            .when_some(context_menu, |this, menu| this.child(menu))
     }
 }

@@ -1,4 +1,5 @@
 pub(crate) mod activity_row;
+pub(crate) mod airing;
 pub(crate) mod appearance;
 pub(crate) mod context_menu;
 pub(crate) mod date;

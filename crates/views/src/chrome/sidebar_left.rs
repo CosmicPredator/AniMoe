@@ -188,7 +188,7 @@ impl SidebarLeft {
     }
 
     /// Closes an overlaid sidebar once the page it floats over is used.
-    fn dismiss(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn dismiss(&mut self, cx: &mut Context<Self>) {
         if !(self.cramped && self.is_open()) {
             return;
         }
@@ -232,8 +232,11 @@ impl SidebarLeft {
         self.rail_width = rail_width(window, cx);
 
         let room = window.viewport_size().width;
-        let narrow = room - self.width < SNUG;
-        let cramped = room - self.rail_width < SNUG;
+        // Below the compact breakpoint the sidebar is always a drawer over the
+        // page, on every OS: the layout follows the window width alone.
+        let mobile = room < ui::COMPACT_WIDTH;
+        let narrow = mobile || room - self.width < SNUG;
+        let cramped = mobile || room - self.rail_width < SNUG;
         if narrow == self.narrow && cramped == self.cramped {
             return;
         }

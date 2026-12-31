@@ -359,6 +359,7 @@ impl Session {
         let begin = match self.auth.begin() {
             Ok(begin) => begin,
             Err(error) => {
+                log::warn!(%error, "sign-in could not start");
                 self.state = SessionState::Failed(error.to_string());
                 cx.notify();
                 return;
@@ -371,6 +372,13 @@ impl Session {
         self.state = SessionState::Authorizing(Authorization::Browser);
         cx.notify();
 
+        // Android has no xdg-open: hand the URL to the platform's browser
+        // intent. Desktop keeps the existing open::that path below.
+        #[cfg(target_os = "android")]
+        if begin.relay.is_some() {
+            cx.open_url(&begin.url);
+        }
+
         let auth = self.auth.clone();
         let io = self.io.clone();
         let db = self.db.clone();
@@ -380,6 +388,7 @@ impl Session {
         let load_io = io.clone();
         self.task = Some(load_io.load(
             async move {
+                #[cfg(not(target_os = "android"))]
                 if begin.relay.is_some() {
                     let url = begin.url.clone();
                     let open_io = io.clone();
@@ -608,11 +617,15 @@ impl Session {
                 self.user = Some(user);
                 self.finish_signed_in(viewer, expires_at, cx);
             }
-            Established::AuthFailed { reason } => self.auth_failed(reason, cx),
+            Established::AuthFailed { reason } => {
+                log::warn!(%reason, "sign-in rejected by API");
+                self.auth_failed(reason, cx);
+            }
             Established::Failed {
                 reason,
                 connectivity,
             } => {
+                log::warn!(%reason, connectivity, "sign-in failed");
                 // A sign-in that ran into an outage marks Network, like any
                 // other load that could not reach the API.
                 if connectivity {

@@ -226,10 +226,12 @@ fn map_keyring_error(error: keyring::Error) -> TokenError {
 /// without hard-matching the enum across versions.
 fn is_not_found(error: &keyring::Error) -> bool {
     let text = error.to_string();
+    let lower = text.to_ascii_lowercase();
     text.contains("NoEntry")
-        || text.contains("no entry")
-        || text.to_ascii_lowercase().contains("not found")
-        || text.to_ascii_lowercase().contains("no such")
+        || lower.contains("no entry")
+        || lower.contains("no matching entry")
+        || lower.contains("not found")
+        || lower.contains("no such")
 }
 
 impl KeyringStore {
@@ -395,24 +397,44 @@ pub struct TokenVault {
 
 impl TokenVault {
     pub fn new(keyring: KeyringStore, file: FileStore) -> Self {
+        // Android has no keyring backend: `keyring` falls back to its
+        // in-process mock, which reports saves as successful but loses the
+        // token on restart. Use the app-private file store on Android for
+        // every operation, including preferences restored from disk.
+        #[cfg(target_os = "android")]
+        let preferred = StoreKind::File;
+        #[cfg(not(target_os = "android"))]
+        let preferred = StoreKind::Keyring;
         Self {
             keyring,
             file,
-            preferred: RwLock::new(StoreKind::Keyring),
+            preferred: RwLock::new(preferred),
         }
     }
 
     pub fn storage_kind(&self) -> StoreKind {
-        self.preferred
-            .read()
-            .map(|kind| *kind)
-            .unwrap_or(StoreKind::Keyring)
+        #[cfg(target_os = "android")]
+        {
+            return StoreKind::File;
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            self.preferred
+                .read()
+                .map(|kind| *kind)
+                .unwrap_or(StoreKind::Keyring)
+        }
     }
 
     /// Sets the backend the vault starts with, before any call runs. Used
     /// at restore to honour the `auth.storage` preference persisted at
     /// sign-in; runtime keyring failures still demote to the file store.
     pub fn set_preferred(&self, kind: StoreKind) {
+        #[cfg(target_os = "android")]
+        let kind = {
+            let _ = kind;
+            StoreKind::File
+        };
         if let Ok(mut preferred) = self.preferred.write() {
             *preferred = kind;
         }
@@ -497,12 +519,21 @@ mod tests {
             KeyringStore::new("anilist-desktop-test"),
             FileStore::new(std::env::temp_dir().join("anilist-token-test.json")),
         );
-        // The default start is the keyring.
-        assert_eq!(vault.storage_kind(), StoreKind::Keyring);
-        // A restored persisted preference is honoured.
-        vault.set_preferred(StoreKind::File);
-        assert_eq!(vault.storage_kind(), StoreKind::File);
-        vault.set_preferred(StoreKind::Keyring);
-        assert_eq!(vault.storage_kind(), StoreKind::Keyring);
+        // Desktop starts on the keyring; Android always uses the file store
+        // because keyring has no persisted Android backend.
+        #[cfg(not(target_os = "android"))]
+        {
+            assert_eq!(vault.storage_kind(), StoreKind::Keyring);
+            vault.set_preferred(StoreKind::File);
+            assert_eq!(vault.storage_kind(), StoreKind::File);
+            vault.set_preferred(StoreKind::Keyring);
+            assert_eq!(vault.storage_kind(), StoreKind::Keyring);
+        }
+        #[cfg(target_os = "android")]
+        {
+            assert_eq!(vault.storage_kind(), StoreKind::File);
+            vault.set_preferred(StoreKind::Keyring);
+            assert_eq!(vault.storage_kind(), StoreKind::File);
+        }
     }
 }

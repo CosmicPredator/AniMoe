@@ -1,7 +1,7 @@
 use gpui::prelude::*;
 use gpui::{
-    App, ClickEvent, Div, ElementId, Hsla, Interactivity, SharedString, Stateful, StyleRefinement,
-    Window, div, px,
+    App, ClickEvent, Div, ElementId, Hsla, Interactivity, Pixels, SharedString, Stateful,
+    StyleRefinement, Window, div, px,
 };
 
 use crate::motion::{Glowing as _, Motion, Motioned as _, Movement, glow_fill};
@@ -113,47 +113,52 @@ impl RenderOnce for Switch {
             true => (theme.muted_foreground, theme.primary_foreground),
             false => (theme.primary_foreground, theme.muted_foreground),
         };
+        let edge = match checked {
+            true => theme.primary,
+            false => theme.border,
+        };
 
         let movement =
             window.use_keyed_state((id.clone(), "movement"), cx, |_, _| Movement::new(checked));
         let animates = movement.update(cx, |movement, _| movement.turning(checked));
-        let knob = div().size(thumb).flex_none().rounded(thumb / 2.);
+        let touch = crate::layout::compact(window);
+
+        let track = move |fill: Hsla, border: Hsla, knob_tint: Hsla, offset: Pixels| {
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .w(width)
+                .h(height)
+                .p(px(INSET))
+                .rounded(height / 2.)
+                .bg(fill)
+                .border_1()
+                .border_color(border)
+                .child(
+                    div()
+                        .size(thumb)
+                        .flex_none()
+                        .rounded(thumb / 2.)
+                        .ml(offset)
+                        .bg(knob_tint),
+                )
+        };
 
         let mut switch = base
-            // The role sits on the inner div because the animation wrapper
-            // around it never forwards one, while the real tree still nests
-            // this node during prepaint.
             .role(gpui::accesskit::Role::Switch)
             .aria_toggled(gpui::accesskit::Toggled::from(checked))
             .when_some(name, |this, name| this.aria_label(name))
             .flex()
             .flex_none()
             .items_center()
-            .w(width)
-            .h(height)
-            .p(px(INSET))
-            .rounded(height / 2.)
-            .bg(background)
-            .border_1()
-            .border_color(match checked {
-                true => theme.primary,
-                false => theme.border,
+            .justify_center()
+            .when(touch, |this| {
+                this.min_w(crate::layout::TOUCH).min_h(crate::layout::TOUCH)
             })
+            .when(!touch, |this| this.w(width).h(height))
             .when(disabled, |this| this.opacity(0.4))
-            .when(!disabled, |this| this.cursor_pointer())
-            .child(match animates {
-                true => knob
-                    .motion(
-                        ("thumb", usize::from(checked)),
-                        Motion::Control,
-                        move |knob, t| {
-                            knob.ml(travel * (from + (to - from) * t))
-                                .bg(crate::motion::mix(knob_was, knob_is, t))
-                        },
-                    )
-                    .into_any_element(),
-                false => knob.ml(travel * to).bg(knob_is).into_any_element(),
-            });
+            .when(!disabled, |this| this.cursor_pointer());
 
         switch.style().refine(&overrides);
         if !disabled && let Some(handler) = on_click {
@@ -164,7 +169,6 @@ impl RenderOnce for Switch {
             true => (switch, 0.),
             false => switch.glow_level(&id, false, 1., window, cx),
         };
-        // The track under the pointer, on its way between its own colour and the hover.
         let lit =
             move |rest: Hsla, hover: Hsla| glow_fill(Some(rest), hover, level).unwrap_or(rest);
 
@@ -173,17 +177,22 @@ impl RenderOnce for Switch {
                 .motion(
                     ("track", usize::from(checked)),
                     Motion::Control,
-                    move |track, t| {
-                        track
-                            .bg(lit(
+                    move |outer, t| {
+                        outer.child(track(
+                            lit(
                                 crate::motion::mix(track_was, track_is, t),
                                 crate::motion::mix(hover_was, hover_is, t),
-                            ))
-                            .border_color(crate::motion::mix(edge_was, edge_is, t))
+                            ),
+                            crate::motion::mix(edge_was, edge_is, t),
+                            crate::motion::mix(knob_was, knob_is, t),
+                            travel * (from + (to - from) * t),
+                        ))
                     },
                 )
                 .into_any_element(),
-            false => switch.bg(lit(background, hover_is)).into_any_element(),
+            false => switch
+                .child(track(lit(background, hover_is), edge, knob_is, travel * to))
+                .into_any_element(),
         }
     }
 }

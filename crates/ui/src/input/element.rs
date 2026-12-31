@@ -300,6 +300,10 @@ impl Render for Input {
             (false, true) => theme.metrics.control_small,
             (false, false) => theme.metrics.field,
         };
+        let height = match crate::layout::compact(window) {
+            true => height.max(crate::layout::TOUCH),
+            false => height,
+        };
         let radius = match self.tucked {
             true => crate::tucked(theme.radius, window),
             false => theme.radius,

@@ -449,13 +449,26 @@ impl Render for SearchView {
         let panel_scale = POPUP_SCALE + (1. - POPUP_SCALE) * shown;
         let panel_rise = POPUP_RISE * (1. - shown);
         let frosting = blurring(cx);
+        let touch = ui::compact(window);
         let viewport = window.viewport_size();
-        let panel_w = (viewport.width * POPUP_WIDTH_SHARE)
-            .min(viewport.width - theme.metrics.inset * 2.)
-            .max(theme.metrics.poster * 4.);
-        let panel_h = (viewport.height * POPUP_HEIGHT_SHARE)
-            .min(viewport.height - theme.metrics.inset * 4.)
-            .max(theme.metrics.control * 12.);
+        let edge = match touch {
+            true => theme.metrics.pad,
+            false => theme.metrics.inset,
+        };
+        let (panel_w, panel_h) = match touch {
+            true => (
+                (viewport.width - edge * 2.).max(theme.metrics.control * 8.),
+                (viewport.height - edge * 2.).max(theme.metrics.control * 8.),
+            ),
+            false => (
+                (viewport.width * POPUP_WIDTH_SHARE)
+                    .min(viewport.width - theme.metrics.inset * 2.)
+                    .max(theme.metrics.poster * 4.),
+                (viewport.height * POPUP_HEIGHT_SHARE)
+                    .min(viewport.height - theme.metrics.inset * 4.)
+                    .max(theme.metrics.control * 12.),
+            ),
+        };
         let query = self.store.read(cx).query().to_owned();
 
         let body = if query.is_empty() {
@@ -478,7 +491,11 @@ impl Render for SearchView {
             .flex_col()
             .items_center()
             .justify_start()
-            .pt(theme.metrics.inset * 4.)
+            .when_else(
+                touch,
+                |this| this.pt(edge),
+                |this| this.pt(theme.metrics.inset * 4.),
+            )
             .child(
                 div()
                     .absolute()

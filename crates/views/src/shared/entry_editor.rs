@@ -752,7 +752,10 @@ pub(crate) fn editor_modal<T: EntryEditorHost>(
         .child(
             div()
                 .grid()
-                .grid_cols(2)
+                .grid_cols(match ui::compact_app(cx) {
+                    true => 1,
+                    false => 2,
+                })
                 .gap(theme.metrics.pad)
                 .child(date_column(
                     "Started",

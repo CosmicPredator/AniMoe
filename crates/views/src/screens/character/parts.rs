@@ -19,8 +19,7 @@ const CARD_TILE: f32 = 1.15;
 /// page runs.
 pub(crate) fn content_width(window: &mut Window, cx: &App) -> Pixels {
     let theme = *cx.theme();
-    let sides = Chrome::sides(theme.metrics.pad, window, cx);
-    (Chrome::page(window, cx) - sides.left - sides.right).max(theme.metrics.poster * 2.)
+    (Chrome::page(window, cx) - theme.metrics.pad * 2.).max(theme.metrics.poster * 2.)
 }
 
 /// The width of one appearance or credit card: a share of the poster token so

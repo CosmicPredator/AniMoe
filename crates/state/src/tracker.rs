@@ -1,68 +1,56 @@
-//! The playback tracker: what a desktop player is playing right now, which
-//! library entry that file belongs to, and when watching far enough means the
-//! entry's progress should move on its own.
+//! The playback tracker: what foreground window is playing an anime right
+//! now, which library entry its title belongs to, and when watching long
+//! enough means the entry's progress should move on its own.
 //!
-//! Two players are polled, each behind the user's explicit opt-in (the whole
-//! feature is `enabled: false` until they turn it on):
+//! The tracker reads the active window's title and owning app once every
+//! couple of seconds, strips the player/browser/site labels around it, and
+//! matches the work and episode against the **anime** library. There is no
+//! playback position in a window title, so progress is time-based: while the
+//! matched window stays in the foreground, watch time accumulates against
+//! the episode's expected runtime (the media's `duration`, or
+//! [`DEFAULT_EPISODE_MINUTES`] when the library carries none). Once the
+//! watched share reaches the configured threshold, the episode the title
+//! names is saved through the library's own save path — never decrementing,
+//! never past the clamp, never twice for the same pair.
 //!
-//! - **mpv** over its JSON IPC socket (`--input-ipc-server`): newline-delimited
-//!   JSON request/reply on a Unix domain socket. The tracker polls
-//!   `get_property` for `media-title`, `filename`, `time-pos`, `duration` and
-//!   `pause` on a fresh connection per tick; property names follow the mpv
-//!   manual's JSON IPC section (<https://mpv.io/manual/master/#json-ipc>).
-//!   A persistent `observe_property` stream would fit a dedicated event pump,
-//!   not a 2-second tick with reconnects, so polling per tick was chosen
-//!   (recorded in the pass report).
-//! - **VLC** over its Lua HTTP interface: a plain authenticated GET of
-//!   `http://127.0.0.1:{port}/requests/status.xml`, whose `<state>`, `<time>`,
-//!   `<length>`, `<position>` and the meta `filename` leaf carry everything the
-//!   tracker needs. The GET goes through [`anilist::AniList::get_text`], the
-//!   client's one non-AniList escape hatch over the shared transport — `state`
-//!   still never sees reqwest.
-//!
-//! A file name is parsed into (series, episode) by [`parse`], matched against
-//! the **anime** library only (desktop players play video; the manga entity is
-//! irrelevant here), and a watched fraction at or past the threshold saves the
-//! episode the file ends on through the library's own save path — never
-//! decrementing, never past the clamp, never twice for the same pair.
+//! Platform support lives in [`window`]: Win32 on Windows, and X11 plus the
+//! wlroots `foreign-toplevel-management` Wayland protocol on Linux. Other
+//! targets degrade to "no window detected" without failing the feature.
 
-use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use base64::Engine as _;
 use gpui::{App, Context, Entity, EventEmitter, Task};
 use tracing as log;
-
-use anilist::transport::HttpRequest;
 
 use crate::AniListApp;
 use crate::io::Io;
 use crate::library::{EntryEdit, Library, MediaId, MediaListStatus};
 use crate::session::{Session, SessionState};
 
-/// How often the enabled players are polled. A long tick keeps the socket and
-/// HTTP chatter negligible and still lands a save within seconds of the
-/// threshold.
+mod window;
+
+/// How often the foreground window is polled.
 const TICK: Duration = Duration::from_secs(2);
+
+/// The most watch time one tick may add, so a suspended machine or a blocked
+/// probe never turns a long gap into minutes of credited watching.
+const MAX_STEP: Duration = Duration::from_secs(8);
+
+/// How long a matched session survives while another window is foreground.
+/// Returning to the same episode within this window resumes the session;
+/// after it, the session is forgotten.
+const AWAY_GRACE: Duration = Duration::from_secs(300);
 
 /// The watch-fraction bounds and step of the threshold stepper.
 pub const THRESHOLD_MIN: u32 = 50;
 pub const THRESHOLD_MAX: u32 = 95;
 pub const THRESHOLD_STEP: u32 = 5;
-/// The default watch fraction a file must reach before progress moves.
+/// The default watch fraction a title must reach before progress moves.
 pub const THRESHOLD_DEFAULT: u32 = 85;
 
-/// The default mpv socket name: `mpvsocket`, the name the mpv community has
-/// standardised on for `--input-ipc-server`. mpv creates a socket only when
-/// the user passes the option, so "no such file" simply means mpv is not
-/// running (or not configured).
-pub const MPV_SOCKET_DEFAULT_FILE: &str = "mpvsocket";
-
-/// VLC's Lua HTTP interface default port.
-pub const VLC_PORT_DEFAULT: u16 = 8080;
-
-/// How long one mpv IPC exchange (connect + commands + replies) may take.
-const MPV_TIMEOUT: Duration = Duration::from_millis(750);
+/// The fallback episode runtime, in minutes, when the matched library media
+/// carries no `duration` field.
+pub const DEFAULT_EPISODE_MINUTES: u32 = 24;
 
 /// The storage key the tracker's configuration persists under, next to the
 /// other `app_state` records.
@@ -72,34 +60,14 @@ const CONFIG_KEY: &str = "tracker.config";
 // Configuration
 // ---------------------------------------------------------------------------
 
-/// The per-player VLC settings.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct VlcConfig {
-    pub enabled: bool,
-    pub port: u16,
-    /// The Lua HTTP interface password (basic auth with an empty user).
-    pub password: String,
-}
-
-/// The per-player mpv settings.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct MpvConfig {
-    pub enabled: bool,
-    /// The IPC socket path (`--input-ipc-server`): a Unix socket on Unix and a
-    /// named pipe (`\\.\pipe\...`) on Windows.
-    pub socket_path: String,
-}
-
 /// The tracker's configuration, all of it user opt-in.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TrackerConfig {
     /// The feature switch. Automatic progress writes never happen while this
-    /// is off, whatever the per-player switches say.
+    /// is off.
     pub enabled: bool,
-    pub vlc: VlcConfig,
-    pub mpv: MpvConfig,
-    /// The watched fraction, as a percent between [`THRESHOLD_MIN`] and
-    /// [`THRESHOLD_MAX`], a file must reach before its episode is saved.
+    /// The watched share, as a percent between [`THRESHOLD_MIN`] and
+    /// [`THRESHOLD_MAX`], a session must reach before its episode is saved.
     pub threshold: u32,
 }
 
@@ -107,91 +75,32 @@ impl Default for TrackerConfig {
     fn default() -> Self {
         Self {
             enabled: false,
-            vlc: VlcConfig {
-                enabled: false,
-                port: VLC_PORT_DEFAULT,
-                password: String::new(),
-            },
-            mpv: MpvConfig {
-                enabled: false,
-                socket_path: default_socket_path(),
-            },
             threshold: THRESHOLD_DEFAULT,
         }
     }
 }
 
-/// The default mpv endpoint: `mpvsocket` in the system temp dir on Unix, or
-/// the equivalent named pipe on Windows.
-#[cfg(not(target_os = "windows"))]
-pub fn default_socket_path() -> String {
-    std::env::temp_dir()
-        .join(MPV_SOCKET_DEFAULT_FILE)
-        .to_string_lossy()
-        .into_owned()
-}
-
-/// Windows mpv connects through a named pipe; `--input-ipc-server` takes the
-/// `\\.\pipe\...` path form there.
-#[cfg(target_os = "windows")]
-pub fn default_socket_path() -> String {
-    format!(r"\\.\pipe\{MPV_SOCKET_DEFAULT_FILE}")
-}
-
 impl TrackerConfig {
     fn to_json(&self) -> serde_json::Value {
         serde_json::json!({
-            "version": 1,
+            "version": 2,
             "enabled": self.enabled,
-            "vlc": {
-                "enabled": self.vlc.enabled,
-                "port": self.vlc.port,
-                "password": self.vlc.password,
-            },
-            "mpv": {
-                "enabled": self.mpv.enabled,
-                "socketPath": self.mpv.socket_path,
-            },
             "threshold": self.threshold,
         })
     }
 
-    /// Reads a persisted configuration back. Unknown or malformed parts fall
-    /// back to their defaults field by field, so an older saved shape never
-    /// wedges the tracker.
+    /// Reads a persisted configuration back. Older shapes with `vlc`/`mpv`
+    /// fields keep their `enabled` and `threshold`; unknown or malformed
+    /// parts fall back to the default field by field.
     fn from_json(value: &serde_json::Value) -> Self {
         let mut config = Self::default();
-        let object = match value.as_object() {
-            Some(object) => object,
-            None => return config,
+        let Some(object) = value.as_object() else {
+            return config;
         };
         config.enabled = object
             .get("enabled")
             .and_then(serde_json::Value::as_bool)
             .unwrap_or(config.enabled);
-        if let Some(vlc) = object.get("vlc") {
-            config.vlc.enabled = vlc
-                .get("enabled")
-                .and_then(serde_json::Value::as_bool)
-                .unwrap_or(config.vlc.enabled);
-            config.vlc.port = vlc
-                .get("port")
-                .and_then(serde_json::Value::as_u64)
-                .and_then(|port| u16::try_from(port).ok())
-                .unwrap_or(config.vlc.port);
-            if let Some(password) = vlc.get("password").and_then(serde_json::Value::as_str) {
-                config.vlc.password = password.to_owned();
-            }
-        }
-        if let Some(mpv) = object.get("mpv") {
-            config.mpv.enabled = mpv
-                .get("enabled")
-                .and_then(serde_json::Value::as_bool)
-                .unwrap_or(config.mpv.enabled);
-            if let Some(path) = mpv.get("socketPath").and_then(serde_json::Value::as_str) {
-                config.mpv.socket_path = path.to_owned();
-            }
-        }
         config.threshold = object
             .get("threshold")
             .and_then(serde_json::Value::as_u64)
@@ -206,64 +115,57 @@ impl TrackerConfig {
 // What one poll found, and what the tracker holds
 // ---------------------------------------------------------------------------
 
-/// A player's answer, player-agnostic. `title` is the raw title the player
-/// reports (`media-title` for mpv, the meta `filename` for VLC) — the parser
-/// works on exactly that.
-#[derive(Clone, Debug, PartialEq)]
+/// One foreground window sample, player-agnostic. `player` is the owning
+/// app's display label (for the chip and tray) and `title` is the raw window
+/// title the parser works on.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Sample {
-    /// The player's display name: `"mpv"` or `"VLC"`.
-    pub player: &'static str,
+    /// The app's display name: `"mpv"`, `"Chrome"`, `"Firefox"`, ...
+    pub player: String,
     pub title: String,
-    /// Playback position, seconds.
-    pub position: f64,
-    /// File duration, seconds (always > 0 when present).
-    pub duration: f64,
-    /// Whether the player is actively playing (not paused).
-    pub playing: bool,
 }
 
-impl Sample {
-    /// The watched fraction, clamped into `0.0..=1.0`.
-    fn fraction(&self) -> f32 {
-        if self.duration <= 0. {
-            return 0.;
-        }
-        (self.position / self.duration).clamp(0., 1.) as f32
-    }
-}
-
-/// What the chip shows for the file being tracked right now. `None` on the
-/// tracker means no enabled player answered.
+/// What the chip shows for the work being tracked right now. `None` on the
+/// tracker means no matching foreground window.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Tracking {
-    pub player: &'static str,
-    /// The raw player title the file was recognised from.
+    pub player: String,
+    /// The raw window title the work was recognised from.
     pub file_title: String,
-    /// The matched entry's display title; `None` — shown as "Unknown series"
-    /// — when nothing in the library matched confidently.
+    /// The matched entry's display title.
     pub series: Option<String>,
-    /// The episode the file starts on, as parsed from the file name.
+    /// The episode parsed from the window title.
     pub episode: Option<u32>,
-    /// The episode the file ends on (a range like `05-06` covers up to here).
+    /// The episode the title ends on (a range like `05-06` covers up to here).
     pub episode_end: Option<u32>,
-    /// The matched entry; `None` unless `series` is.
+    /// The matched entry.
     pub media_id: Option<MediaId>,
     /// The matched entry's status, for the editor's tab.
     pub status: MediaListStatus,
-    /// The entry's progress when the file was recognised.
+    /// The entry's progress when the session was recognised or last saved.
     pub entry_progress: u32,
     /// The entry's known total, when the media carries one.
     pub entry_total: Option<u32>,
     /// The watched fraction this instant.
     pub fraction: f32,
+    /// Whether the matched window is currently in the foreground.
     pub playing: bool,
+    /// Active watch seconds accumulated for this episode.
+    pub watched_seconds: f64,
+    /// The expected episode runtime in seconds.
+    pub episode_seconds: f64,
 }
 
 impl Tracking {
-    /// The episode the file covers through: the range's end, or the single
+    /// The episode the title covers through: the range's end, or the single
     /// episode itself.
     pub fn covers_through(&self) -> Option<u32> {
         self.episode_end.or(self.episode)
+    }
+
+    /// The expected episode runtime in minutes, rounded for the popover.
+    pub fn episode_minutes(&self) -> u32 {
+        (self.episode_seconds / 60.).round().max(1.) as u32
     }
 }
 
@@ -280,23 +182,25 @@ pub enum TrackerEvent {
 // The entity
 // ---------------------------------------------------------------------------
 
-/// Polls the enabled players, keeps the current [`Tracking`], and saves
-/// progress through the anime library when a file crosses the threshold.
+/// Polls the foreground window, keeps the current [`Tracking`], and saves
+/// progress through the anime library when a session crosses the threshold.
 pub struct Tracker {
     io: Io,
     db: storage::Database,
-    api: Arc<anilist::AniList>,
     session: Entity<Session>,
     anime: Entity<Library>,
     config: TrackerConfig,
-    /// What the current file is, as last parsed and matched. `None` while no
-    /// player responds or tracking is off.
+    /// What the foreground window is playing, as last parsed and matched.
+    /// `None` while no matching window is active or tracking is off.
     current: Option<Tracking>,
-    /// The player+title the `current` parse was built from, so parsing and
-    /// matching only run when the file changes.
-    parsed_for: Option<String>,
+    /// When the previous active tick was applied, so watch time accumulates
+    /// only while the matched window stays in the foreground.
+    last_active: Option<Instant>,
+    /// When the matched window first left the foreground, so an away trip
+    /// past [`AWAY_GRACE`] forgets the session.
+    away_since: Option<Instant>,
     /// The last (entry, episode) pair an auto-save was issued for. Reset when
-    /// the file changes, so the same episode is never written twice.
+    /// the session changes, so the same episode is never written twice.
     applied: Option<(MediaId, u32)>,
     /// Whether the session is signed in, mirrored at each tick so the views
     /// can hide the chip without their own session read.
@@ -314,7 +218,6 @@ impl Tracker {
     pub(crate) fn new(
         io: Io,
         db: storage::Database,
-        api: Arc<anilist::AniList>,
         session: Entity<Session>,
         anime: Entity<Library>,
         cx: &mut Context<Self>,
@@ -353,12 +256,12 @@ impl Tracker {
         Self {
             io,
             db,
-            api,
             session,
             anime,
             config: TrackerConfig::default(),
             current: None,
-            parsed_for: None,
+            last_active: None,
+            away_since: None,
             applied: None,
             signed_in: false,
             task: None,
@@ -388,18 +291,16 @@ impl Tracker {
         self.current.as_ref()
     }
 
-    /// Replaces the configuration and persists it. Toggling the feature (or
-    /// the players) clears the recognition state, so a re-enabled tracker
-    /// never keeps a stale file or a stale once-per-pair guard.
+    /// Replaces the configuration and persists it. Toggling the feature
+    /// clears the recognition state, so a re-enabled tracker never keeps a
+    /// stale session or a stale once-per-pair guard.
     pub fn set_config(&mut self, config: TrackerConfig, cx: &mut Context<Self>) {
         if self.config == config {
             return;
         }
         let feature_toggled = self.config.enabled != config.enabled;
-        let players_toggled = self.config.vlc.enabled != config.vlc.enabled
-            || self.config.mpv.enabled != config.mpv.enabled;
         self.config = config;
-        if feature_toggled || players_toggled {
+        if feature_toggled {
             self.reset_file();
         }
         cx.notify();
@@ -427,18 +328,19 @@ impl Tracker {
     }
 
     /// Drops the recognition state: the chip goes idle and the once-per-pair
-    /// guard forgets, so a changed file can be written again.
+    /// guard forgets, so a later window can be written again.
     fn reset_file(&mut self) {
         self.current = None;
-        self.parsed_for = None;
+        self.last_active = None;
+        self.away_since = None;
         self.applied = None;
     }
 
     // ------------------------------------------------------------------ tick
 
     /// One tick: without a signed-in session or with the feature off, the
-    /// tracker goes idle; otherwise the players are polled on the io runtime
-    /// and the answer is applied on this thread.
+    /// tracker goes idle; otherwise the foreground window is probed on the
+    /// blocking pool and the answer is applied on this thread.
     fn tick(&mut self, cx: &mut Context<Self>) {
         let signed_in = matches!(self.session.read(cx).state(), SessionState::SignedIn(_));
         if signed_in != self.signed_in {
@@ -451,90 +353,140 @@ impl Tracker {
         if !self.config.enabled || !signed_in {
             return;
         }
-        let api = self.api.clone();
-        let config = self.config.clone();
-        self.task = Some(self.io.load(
-            poll(config, api),
-            |this, result, cx| this.apply(result, cx),
-            cx,
-        ));
+        let io = self.io.clone();
+        self.task = Some(
+            self.io
+                .load(poll(io), |this, result, cx| this.apply(result, cx), cx),
+        );
     }
 
-    /// Applies one poll's answer. Connection failures are "the player is not
-    /// running", never a failure state; the file is parsed and matched only
-    /// when it changed.
+    /// Applies one poll's answer. Probe failures are "no window", never a
+    /// failure state; the title is parsed and matched on every active tick so
+    /// a title that changes mid-episode still resolves to the same session.
     fn apply(&mut self, result: anyhow::Result<Option<Sample>>, cx: &mut Context<Self>) {
         let sample = match result {
             Ok(sample) => sample,
             Err(error) => {
-                // The tokio work itself failed (it should not: every poller
-                // folds its own errors into `None`), but the tick still ends
-                // idle rather than wedged.
-                log::debug!(%error, "the tracker poll did not finish");
+                log::debug!(%error, "the tracker window probe did not finish");
                 None
             }
         };
+        let now = Instant::now();
         let Some(sample) = sample else {
-            if self.current.take().is_some() {
-                self.reset_file();
-                cx.notify();
-            }
+            self.mark_inactive(now, cx);
+            return;
+        };
+        let Some(tracking) = self.recognize(&sample, cx) else {
+            self.mark_inactive(now, cx);
             return;
         };
 
-        let key = sample_key(&sample);
-        if self.parsed_for.as_deref() != Some(key.as_str()) {
-            // A different file: re-parse, re-match, forget the last write.
-            self.parsed_for = Some(key);
+        let same_session = self.current.as_ref().is_some_and(|current| {
+            current.media_id == tracking.media_id
+                && current.episode == tracking.episode
+                && current.episode_end == tracking.episode_end
+        });
+        if same_session {
+            let delta = self
+                .last_active
+                .map(|last| now.saturating_duration_since(last).min(MAX_STEP))
+                .unwrap_or(Duration::ZERO);
+            if let Some(current) = self.current.as_mut() {
+                current.player = tracking.player;
+                current.file_title = tracking.file_title;
+                current.playing = true;
+                current.watched_seconds = (current.watched_seconds + delta.as_secs_f64())
+                    .min(current.episode_seconds.max(1.));
+                current.fraction = (current.watched_seconds / current.episode_seconds.max(1.))
+                    .clamp(0., 1.) as f32;
+            }
+        } else {
+            let mut fresh = tracking;
+            fresh.playing = true;
+            fresh.watched_seconds = 0.;
+            fresh.fraction = 0.;
+            self.current = Some(fresh);
             self.applied = None;
-            self.current = Some(self.recognize(&sample, cx));
-        } else if let Some(tracking) = self.current.as_mut() {
-            tracking.fraction = sample.fraction();
-            tracking.playing = sample.playing;
         }
-
+        self.away_since = None;
+        self.last_active = Some(now);
         self.maybe_save(cx);
         cx.notify();
     }
 
-    /// Parses the sample's title and matches it against the anime library.
-    fn recognize(&self, sample: &Sample, cx: &App) -> Tracking {
-        let parsed = parse::parse_path(&sample.title);
-        let library = self.anime.read(cx);
-        // Every entry in the entity's sort, through its indexed accessors —
-        // the anime library only; desktop players play video.
-        let matched = parsed.as_ref().and_then(|parsed| {
-            if parsed.title.is_empty() {
-                return None;
+    /// Pauses the current session when the foreground window is not a
+    /// matching work: no time accrues, and after [`AWAY_GRACE`] the session
+    /// is forgotten.
+    fn mark_inactive(&mut self, now: Instant, cx: &mut Context<Self>) {
+        self.last_active = None;
+        let was_playing = match self.current.as_mut() {
+            Some(current) => {
+                let was = current.playing;
+                current.playing = false;
+                was
             }
-            let count = library.len(None);
-            let entries = (0..count).filter_map(|index| library.entry_at(None, index));
-            find_match(&parsed.title, entries)
-        });
-        Tracking {
-            player: sample.player,
-            file_title: sample.title.clone(),
-            series: matched
-                .and_then(|entry| entry.media.as_ref())
-                .and_then(|media| media.display_title())
-                .map(str::to_owned),
-            episode: parsed.as_ref().map(|parsed| parsed.episode),
-            episode_end: parsed.as_ref().and_then(|parsed| parsed.episode_end),
-            media_id: matched.map(|entry| entry.media_id),
-            status: matched.map_or(MediaListStatus::Current, |entry| entry.status),
-            entry_progress: matched.map_or(0, |entry| entry.progress),
-            entry_total: matched
-                .and_then(|entry| entry.media.as_ref())
-                .and_then(|media| media.episodes),
-            fraction: sample.fraction(),
-            playing: sample.playing,
+            None => {
+                self.away_since = None;
+                return;
+            }
+        };
+        let forget = match self.away_since {
+            Some(since) => now.saturating_duration_since(since) >= AWAY_GRACE,
+            None => {
+                self.away_since = Some(now);
+                false
+            }
+        };
+        if forget {
+            self.current = None;
+            self.applied = None;
+            self.away_since = None;
+        }
+        if was_playing || forget {
+            cx.notify();
         }
     }
 
-    /// The threshold rule: while the file covers up to episode `M` and the
-    /// watched fraction is at or past the threshold, the entry's progress is
-    /// saved as `M` — clamped to the known total, never decremented, never
-    /// twice for the same (entry, episode) pair.
+    /// Parses the window title and matches it against the anime library. A
+    /// title with no episode marker, or one that matches nothing in the
+    /// library, is not a tracked session.
+    fn recognize(&self, sample: &Sample, cx: &App) -> Option<Tracking> {
+        let parsed = parse::parse_window_title(&sample.title)?;
+        if parsed.title.is_empty() {
+            return None;
+        }
+        let library = self.anime.read(cx);
+        let count = library.len(None);
+        let entries = (0..count).filter_map(|index| library.entry_at(None, index));
+        let matched = find_match(&parsed.title, entries)?;
+        let media_id = matched.media_id;
+        let series = matched
+            .media
+            .as_ref()
+            .and_then(|media| media.display_title())
+            .map(str::to_owned);
+        let episode_seconds = f64::from(DEFAULT_EPISODE_MINUTES) * 60.;
+        Some(Tracking {
+            player: sample.player.clone(),
+            file_title: sample.title.clone(),
+            series,
+            episode: Some(parsed.episode),
+            episode_end: parsed.episode_end,
+            media_id: Some(media_id),
+            status: matched.status,
+            entry_progress: matched.progress,
+            entry_total: matched.media.as_ref().and_then(|media| media.episodes),
+            fraction: 0.,
+            playing: true,
+            watched_seconds: 0.,
+            episode_seconds,
+        })
+    }
+
+    /// The threshold rule: while the session covers up to episode `M` and
+    /// the watched share reaches the threshold, the entry's progress is saved
+    /// as `M` — clamped to the known total, never decremented, never twice
+    /// for the same (entry, episode) pair.
     fn maybe_save(&mut self, cx: &mut Context<Self>) {
         let Some(tracking) = self.current.clone() else {
             return;
@@ -567,8 +519,7 @@ impl Tracker {
             None => episode_end,
         };
         if entry_progress >= target {
-            // Already at or past what the file covers: nothing to write; the
-            // popover says "already at {progress}".
+            // Already at or past what the window covers: nothing to write.
             return;
         }
         if pending || self.applied == Some((media_id, target)) {
@@ -601,223 +552,75 @@ impl Tracker {
     }
 }
 
-/// The key a file is recognised under: one player's title. Parsing and
-/// matching only re-run when the key changes.
-fn sample_key(sample: &Sample) -> String {
-    format!("{}\u{1}{title}", sample.player, title = sample.title)
-}
-
-/// Polls the enabled players in priority order and answers the first one
-/// that reports a file. Every poller folds its own failures into `None`, so
-/// a player being off is "not running", not an error.
-async fn poll(config: TrackerConfig, api: Arc<anilist::AniList>) -> anyhow::Result<Option<Sample>> {
-    if config.mpv.enabled {
-        match mpv_sample(&config.mpv.socket_path).await {
-            Ok(sample) => return Ok(sample),
-            Err(error) => log::debug!(%error, "mpv poll failed"),
-        }
-    }
-    if config.vlc.enabled {
-        match vlc_sample(&api, &config.vlc).await {
-            Ok(sample) => return Ok(sample),
-            Err(error) => log::debug!(%error, "VLC poll failed"),
-        }
-    }
-    Ok(None)
-}
-
-// ---------------------------------------------------------------------------
-// mpv: JSON IPC over a Unix socket or a Windows named pipe
-// ---------------------------------------------------------------------------
-
-/// The properties one tick asks for, in request order.
-const MPV_PROPERTIES: [&str; 5] = ["media-title", "filename", "time-pos", "duration", "pause"];
-
-/// One mpv IPC exchange: connect, ask the five properties, collect the
-/// replies until all are answered or the budget runs out, close. A fresh
-/// connection per tick keeps reconnect handling trivial; a persistent
-/// `observe_property` stream is the alternative and needs its own pump.
-#[cfg(any(unix, windows))]
-async fn mpv_sample(socket_path: &str) -> anyhow::Result<Option<Sample>> {
-    let stream = connect_mpv(socket_path).await?;
-    query_mpv(stream).await
-}
-
-/// Opens a fresh connection to mpv's IPC endpoint.
-#[cfg(unix)]
-async fn connect_mpv(socket_path: &str) -> anyhow::Result<tokio::net::UnixStream> {
-    tokio::time::timeout(MPV_TIMEOUT, tokio::net::UnixStream::connect(socket_path))
+/// Probes the foreground window on the blocking pool and turns it into a
+/// player-agnostic [`Sample`].
+async fn poll(io: Io) -> anyhow::Result<Option<Sample>> {
+    let window = io
+        .spawn_blocking(window::foreground_window)
         .await
-        .map_err(|_| anyhow::anyhow!("connecting to mpv timed out"))?
-        .map_err(|error| anyhow::anyhow!("mpv socket: {error}"))
-}
-
-/// Windows mpv listens on a named pipe (`\\.\pipe\...`), opened in
-/// non-blocking mode like the Unix socket.
-#[cfg(windows)]
-async fn connect_mpv(
-    socket_path: &str,
-) -> anyhow::Result<tokio::net::windows::named_pipe::NamedPipeClient> {
-    use std::time::{Duration, Instant};
-
-    use tokio::net::windows::named_pipe::ClientOptions;
-
-    let deadline = Instant::now() + MPV_TIMEOUT;
-    loop {
-        match ClientOptions::new().open(socket_path) {
-            Ok(client) => return Ok(client),
-            Err(error) if error.raw_os_error() == Some(231) && Instant::now() < deadline => {
-                // ERROR_PIPE_BUSY: mpv has a pipe but all instances are busy.
-                tokio::time::sleep(Duration::from_millis(25)).await;
-            }
-            Err(error) => return Err(anyhow::anyhow!("mpv pipe: {error}")),
-        }
-    }
-}
-
-/// Sends the five property queries over `stream` and parses mpv's replies.
-#[cfg(any(unix, windows))]
-async fn query_mpv<S>(mut stream: S) -> anyhow::Result<Option<Sample>>
-where
-    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
-{
-    use std::collections::HashMap;
-    use std::time::Instant;
-
-    use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
-
-    let mut commands = String::new();
-    for (index, property) in MPV_PROPERTIES.iter().enumerate() {
-        commands.push_str(&format!(
-            "{{\"command\":[\"get_property\",\"{property}\"],\"request_id\":{}}}\n",
-            index + 1
-        ));
-    }
-    tokio::time::timeout(MPV_TIMEOUT, stream.write_all(commands.as_bytes()))
-        .await
-        .map_err(|_| anyhow::anyhow!("writing to mpv timed out"))?
-        .map_err(|error| anyhow::anyhow!("mpv write: {error}"))?;
-
-    let mut reader = BufReader::new(stream);
-    let deadline = Instant::now() + MPV_TIMEOUT;
-    let mut answers: HashMap<u64, serde_json::Value> = HashMap::new();
-    let mut line = String::new();
-    while answers.len() < MPV_PROPERTIES.len() && Instant::now() < deadline {
-        let left = deadline.saturating_duration_since(Instant::now());
-        let read = tokio::time::timeout(left, reader.read_line(&mut line)).await;
-        let read = match read {
-            Ok(read) => read,
-            Err(_) => break, // the budget ran out with answers still missing
-        };
-        match read {
-            Ok(0) => break, // mpv closed the connection
-            Ok(_) => {}
-            Err(error) => return Err(anyhow::anyhow!("mpv read: {error}")),
-        }
-        if let Ok(value) = serde_json::from_str::<serde_json::Value>(line.trim_end()) {
-            // Event lines carry no request_id and are ignored.
-            if let Some(id) = value.get("request_id").and_then(serde_json::Value::as_u64) {
-                answers.insert(id, value);
-            }
-        }
-        line.clear();
-    }
-
-    // A successful `media-title` (or its `filename` fallback) is the sign a
-    // file is loaded at all; without it mpv answers "not running".
-    let title = answer_text(&answers, 1).or_else(|| answer_text(&answers, 2));
-    let Some(title) = title.filter(|title| !title.is_empty()) else {
-        return Ok(None);
-    };
-    let Some(position) = answer_number(&answers, 3) else {
-        return Ok(None);
-    };
-    let Some(duration) = answer_number(&answers, 4).filter(|duration| *duration > 0.) else {
-        return Ok(None);
-    };
-    let pause = answers
-        .get(&5)
-        .and_then(|value| value.get("data"))
-        .and_then(serde_json::Value::as_bool)
-        .unwrap_or(false);
-    Ok(Some(Sample {
-        player: "mpv",
-        title,
-        position,
-        duration,
-        playing: !pause,
+        .map_err(|error| anyhow::anyhow!("the window probe did not finish: {error}"))?;
+    Ok(window.map(|window| Sample {
+        player: app_label(&window.app),
+        title: window.title,
     }))
 }
 
-/// The `data` of one reply when its `error` is `"success"` and the value is a
-/// string.
-#[cfg(any(unix, windows))]
-fn answer_text(
-    answers: &std::collections::HashMap<u64, serde_json::Value>,
-    id: u64,
-) -> Option<String> {
-    let value = answers.get(&id)?;
-    if value.get("error").and_then(serde_json::Value::as_str) != Some("success") {
-        return None;
-    }
-    value
-        .get("data")
-        .and_then(serde_json::Value::as_str)
-        .map(str::to_owned)
-}
-
-/// The `data` of one reply when its `error` is `"success"` and the value is a
-/// number (finite).
-#[cfg(any(unix, windows))]
-fn answer_number(
-    answers: &std::collections::HashMap<u64, serde_json::Value>,
-    id: u64,
-) -> Option<f64> {
-    let value = answers.get(&id)?;
-    if value.get("error").and_then(serde_json::Value::as_str) != Some("success") {
-        return None;
-    }
-    value
-        .get("data")
-        .and_then(serde_json::Value::as_f64)
-        .filter(|number| number.is_finite())
-}
-
-/// On platforms without named pipes or Unix sockets mpv never answers.
-#[cfg(not(any(unix, windows)))]
-async fn mpv_sample(_socket_path: &str) -> anyhow::Result<Option<Sample>> {
-    Ok(None)
-}
-
-// ---------------------------------------------------------------------------
-// VLC: the Lua HTTP interface's status.xml
-// ---------------------------------------------------------------------------
-
-/// One authenticated GET of `status.xml`. VLC's Lua HTTP interface uses basic
-/// auth with an empty user name and the password set under Main Interfaces →
-/// Lua (or `--http-password`).
-async fn vlc_sample(api: &anilist::AniList, vlc: &VlcConfig) -> anyhow::Result<Option<Sample>> {
-    let encoded = base64::engine::general_purpose::STANDARD.encode(format!(":{}", vlc.password));
-    let request = HttpRequest {
-        url: format!("http://127.0.0.1:{}/requests/status.xml", vlc.port),
-        headers: vec![("Authorization".to_owned(), format!("Basic {encoded}"))],
-        body: Vec::new(),
+/// A tidy display label for the owning process or app id.
+fn app_label(raw: &str) -> String {
+    let trimmed = raw.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    let known = if lower.contains("firefox") {
+        Some("Firefox")
+    } else if lower.contains("chromium") {
+        Some("Chromium")
+    } else if lower.contains("chrome") {
+        Some("Chrome")
+    } else if lower.contains("msedge") || lower.contains("microsoft edge") {
+        Some("Edge")
+    } else if lower.contains("brave") {
+        Some("Brave")
+    } else if lower.contains("opera") {
+        Some("Opera")
+    } else if lower.contains("vivaldi") {
+        Some("Vivaldi")
+    } else if lower.contains("mpv") {
+        Some("mpv")
+    } else if lower == "vlc" || lower.contains("vlc media") {
+        Some("VLC")
+    } else if lower.contains("potplayer") {
+        Some("PotPlayer")
+    } else if lower.contains("mpc-hc") {
+        Some("MPC-HC")
+    } else if lower.contains("mpc-be") {
+        Some("MPC-BE")
+    } else if lower.contains("celluloid") {
+        Some("Celluloid")
+    } else if lower.contains("haruna") {
+        Some("Haruna")
+    } else if lower.contains("smplayer") {
+        Some("SMPlayer")
+    } else if lower.contains("kodi") {
+        Some("Kodi")
+    } else {
+        None
     };
-    let body = api
-        .get_text(request)
-        .await
-        .map_err(|error| anyhow::anyhow!("VLC status.xml: {error}"))?;
-    Ok(parse::parse_vlc_status(&body))
+    match known {
+        Some(label) => label.to_owned(),
+        None => match trimmed.is_empty() {
+            true => "Unknown app".to_owned(),
+            false => trimmed.to_owned(),
+        },
+    }
 }
 
 // ---------------------------------------------------------------------------
 // Matching the parsed title against the library
 // ---------------------------------------------------------------------------
 
-/// The first entry whose romaji, english or native title matches `file`
-/// confidently: a normalised equality, or a token-wise containment whose
-/// remainder is noise (or a long-enough single word). The entries come from
-/// the library's own indexed accessors, so the borrow stays inside the
+/// The first entry whose romaji, english, native or preferred title matches
+/// `file` confidently: a normalised equality, or a token-wise containment
+/// whose remainder is noise (or a long-enough single word). The entries come
+/// from the library's own indexed accessors, so the borrow stays inside the
 /// entity's read.
 fn find_match<'a>(
     file: &str,
@@ -892,10 +695,10 @@ fn contains_with_noise<'a>(outer: &[&'a str], inner: &[&'a str]) -> bool {
 }
 
 // ---------------------------------------------------------------------------
-// File-name parsing
+// Window/file-title parsing
 // ---------------------------------------------------------------------------
 
-/// A file name parsed into its series title and episode span.
+/// A file name or window title parsed into its series title and episode span.
 pub mod parse {
     /// A parsed file name: the cleaned series title, an optional season from
     /// the folder path, and the episode span the file covers.
@@ -1023,6 +826,139 @@ pub mod parse {
             episode: marker.episode,
             episode_end: marker.episode_end,
         })
+    }
+
+    /// App, browser and site labels that window titles carry around the
+    /// work's name. Matched case-insensitively against a whole title segment.
+    const WINDOW_LABELS: [&str; 46] = [
+        "mpv",
+        "mpv player",
+        "vlc",
+        "vlc media player",
+        "mpc-hc",
+        "mpc-hc64",
+        "mpc-be",
+        "mpc-be64",
+        "potplayer",
+        "potplayer mini",
+        "kodi",
+        "iina",
+        "celluloid",
+        "haruna",
+        "smplayer",
+        "totem",
+        "videos",
+        "mplayer",
+        "google chrome",
+        "chrome",
+        "chromium",
+        "mozilla firefox",
+        "firefox",
+        "microsoft edge",
+        "edge",
+        "brave",
+        "brave browser",
+        "opera",
+        "vivaldi",
+        "safari",
+        "yandex browser",
+        "crunchyroll",
+        "netflix",
+        "youtube",
+        "hulu",
+        "disney+",
+        "disney plus",
+        "hidive",
+        "funimation",
+        "prime video",
+        "amazon prime video",
+        "aniwatch",
+        "zoro",
+        "9anime",
+        "gogoanime",
+        "animepahe",
+    ];
+
+    /// Splits a window title on the separators browsers and players put
+    /// around their own names, keeping every other segment intact.
+    fn window_segments(title: &str) -> Vec<&str> {
+        const SEPARATORS: [&str; 8] = [" - ", " — ", " – ", " | ", " |", "| ", " • ", " · "];
+        let mut segments = Vec::new();
+        let mut rest = title;
+        while !rest.is_empty() {
+            let mut best: Option<(usize, usize)> = None;
+            for separator in SEPARATORS {
+                if let Some(at) = rest.find(separator)
+                    && best.is_none_or(|(best, _)| at < best)
+                {
+                    best = Some((at, separator.len()));
+                }
+            }
+            // A bare `|` separator too, for titles without spaces around it.
+            if let Some(at) = rest.find('|')
+                && best.is_none_or(|(best, _)| at < best)
+            {
+                best = Some((at, 1));
+            }
+            match best {
+                Some((at, len)) => {
+                    segments.push(&rest[..at]);
+                    rest = &rest[at + len..];
+                }
+                None => {
+                    segments.push(rest);
+                    break;
+                }
+            }
+        }
+        segments
+    }
+
+    /// Whether a whole window-title segment is just an app, browser or site
+    /// label rather than part of the work's title.
+    fn is_window_label(segment: &str) -> bool {
+        let lower = segment.trim().to_ascii_lowercase();
+        if lower.is_empty() {
+            return true;
+        }
+        WINDOW_LABELS.contains(&lower.as_str())
+            || lower.ends_with(" - google chrome")
+            || lower.ends_with(" - mozilla firefox")
+            || lower.ends_with(" - microsoft edge")
+    }
+
+    /// Strips the punctuation and filler words a site puts before the work's
+    /// name in a page title, e.g. `Watch Frieren Episode 12 — Crunchyroll`.
+    fn clean_window_title(title: &str) -> String {
+        let kept: Vec<&str> = window_segments(title)
+            .into_iter()
+            .map(str::trim)
+            .filter(|segment| !is_window_label(segment))
+            .collect();
+        let mut text = kept.join(" - ");
+        loop {
+            let lower = text.to_ascii_lowercase();
+            let stripped = ["watch anime online ", "watch anime ", "watch ", "stream "]
+                .into_iter()
+                .find(|prefix| lower.starts_with(prefix));
+            match stripped {
+                Some(prefix) => text = text[prefix.len()..].trim_start().to_owned(),
+                None => break,
+            }
+        }
+        text
+    }
+
+    /// Parses a foreground window title into the work's title and episode.
+    /// Player/browser/site segments (`- mpv`, `- Google Chrome`,
+    /// `- Crunchyroll`, leading `Watch `) are stripped first, then the
+    /// normal file-title parser runs on what remains.
+    pub fn parse_window_title(title: &str) -> Option<Parsed> {
+        let cleaned = clean_window_title(title);
+        if cleaned.is_empty() {
+            return None;
+        }
+        parse_path(&cleaned)
     }
 
     /// The season number a folder name carries, if it is one.
@@ -1320,69 +1256,5 @@ pub mod parse {
             }
         }
         out.trim().to_owned()
-    }
-
-    /// The `<state>` element's text, or `None`.
-    fn xml_tag<'a>(text: &'a str, tag: &str) -> Option<&'a str> {
-        let open = format!("<{tag}>");
-        let close = format!("</{tag}>");
-        let start = text.find(&open)? + open.len();
-        let end = start + text[start..].find(&close)?;
-        Some(&text[start..end])
-    }
-
-    /// The meta `filename` leaf under `<information>`, in both the older
-    /// `<meta name='filename'>` and the newer `<info name="filename">` shapes,
-    /// XML-escaped entities decoded.
-    fn xml_meta_filename(text: &str) -> Option<String> {
-        let information = text.find("<information>")?;
-        let rest = &text[information..];
-        let at = rest
-            .find("name=\"filename\"")
-            .or_else(|| rest.find("name='filename'"))?;
-        let tag = &rest[..at];
-        let name = tag[tag.rfind('<')? + 1..].trim_end_matches(['/', '>', ' ']);
-        let after = rest[at..].find('>')? + at + 1;
-        let close = format!("</{name}>");
-        let end = after + rest[after..].find(&close)?;
-        Some(decode_entities(rest[after..end].trim()))
-    }
-
-    /// Decodes the five XML entities a file name can carry.
-    fn decode_entities(text: &str) -> String {
-        text.replace("&lt;", "<")
-            .replace("&gt;", ">")
-            .replace("&quot;", "\"")
-            .replace("&apos;", "'")
-            .replace("&amp;", "&")
-    }
-
-    /// Parses a VLC `status.xml` body into a [`super::Sample`]. `None` when
-    /// VLC is stopped (no item), the file name is missing, or the duration is
-    /// not known. `<position>` is VLC's own 0..1 fraction and wins over
-    /// `<time>` when it looks sane; both are seconds of `<length>`.
-    pub fn parse_vlc_status(body: &str) -> Option<super::Sample> {
-        let state = xml_tag(body, "state")?.trim().to_lowercase();
-        let filename = xml_meta_filename(body).filter(|name| !name.is_empty())?;
-        let length = xml_tag(body, "length")
-            .and_then(|value| value.trim().parse::<f64>().ok())
-            .unwrap_or(0.);
-        if length <= 0. {
-            return None;
-        }
-        let fraction = xml_tag(body, "position").and_then(|value| value.trim().parse::<f64>().ok());
-        let seconds = match fraction {
-            Some(fraction) if (0. ..=1.).contains(&fraction) => fraction * length,
-            _ => xml_tag(body, "time")
-                .and_then(|value| value.trim().parse::<f64>().ok())
-                .unwrap_or(0.),
-        };
-        Some(super::Sample {
-            player: "VLC",
-            title: filename,
-            position: seconds,
-            duration: length,
-            playing: state == "playing",
-        })
     }
 }

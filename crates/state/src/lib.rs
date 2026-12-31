@@ -112,7 +112,7 @@ pub use anilist::model::ids::ActivityId;
 pub use anilist::model::notify::{Notification, NotificationKind};
 pub use notifications::{
     FeedState, NOTIFICATION_POLL, NotificationPrefs, Notifications, NotificationsEvent, POPUP_CAP,
-    notification_heading, notification_summary,
+    notification_action, notification_context, notification_heading, notification_summary,
 };
 // The Home page's trending shelf: the store and the lifecycle its section reads.
 pub use trending::{Trending, TrendingState};
@@ -138,8 +138,8 @@ pub use storage_info::{
 // The playback-tracker vocabulary a view may name: the store, its
 // configuration and the recognition state the indicator reads.
 pub use tracker::{
-    MpvConfig, Sample, THRESHOLD_DEFAULT, THRESHOLD_MAX, THRESHOLD_MIN, THRESHOLD_STEP, Tracker,
-    TrackerConfig, TrackerEvent, Tracking, VLC_PORT_DEFAULT, VlcConfig,
+    DEFAULT_EPISODE_MINUTES, Sample, THRESHOLD_DEFAULT, THRESHOLD_MAX, THRESHOLD_MIN,
+    THRESHOLD_STEP, Tracker, TrackerConfig, TrackerEvent, Tracking,
 };
 // The start-page preference a signed-in session opens on, and the store the
 // Settings pane's picker writes it through.
@@ -275,7 +275,6 @@ pub fn init(cx: &mut App, deps: StateDeps) {
         Tracker::new(
             deps.io.clone(),
             deps.db.clone(),
-            deps.api.clone(),
             session.clone(),
             anime.clone(),
             cx,

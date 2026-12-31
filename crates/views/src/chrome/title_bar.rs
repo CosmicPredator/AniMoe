@@ -8,13 +8,15 @@ use gpui::{
 };
 use input::{SEARCH_CONTEXT, ToggleSidebar};
 use state::{
-    Activity, ActivityFeed, ActivityFeedState, ActivityScope, FeedState, Notification,
-    NotificationKind, Notifications,
+    Activity, ActivityFeed, ActivityFeedState, ActivityScope, FeedState, Library, Notification,
+    NotificationKind, Notifications, display_title, notification_action, notification_context,
+    notification_heading, title_language,
 };
 use std::rc::Rc;
 use ui::{
-    ActiveTheme as _, Button, Dismiss, IconButton, Input, Label, Menu, MenuItem, Picker, Popovers,
-    Scrollbar, Skeleton, Spinner, Submit, Text, Vacancy, WindowControls, scrolled,
+    ActiveTheme as _, Artwork, Button, Dismiss, IconButton, Input, LEADING, Label, Menu, MenuItem,
+    Picker, Popovers, Scrollbar, Skeleton, Spinner, Submit, Text, Vacancy, WindowControls,
+    scrolled, tabular,
 };
 
 use crate::chrome::toasts::{ToastRequest, ToastStack};
@@ -26,7 +28,9 @@ const SYSTEM_ZOOMS: bool = cfg!(target_os = "windows");
 /// The rule between the history pair and the corner's buttons.
 const SEGMENT_RULE: Pixels = px(1.);
 /// How wide the corner panels (notifications, activity) stand.
-const PANEL_WIDTH: Pixels = px(320.);
+const PANEL_WIDTH: Pixels = px(368.);
+/// The upcoming-airing popup is wider so a title, episode line and clock time fit.
+const AIRING_WIDTH: Pixels = px(384.);
 
 /// What the bar shows this frame, handed over by the root on every render.
 #[derive(Clone, Default, PartialEq)]
@@ -57,6 +61,7 @@ pub(crate) struct TitleBar {
     /// The panel menus' scrollbars, which carry their scroll state.
     notifications_scroll: Entity<Scrollbar>,
     activity_scroll: Entity<Scrollbar>,
+    airing_scroll: Entity<Scrollbar>,
     /// The global search field, centred on the window over the bar. Enter
     /// hands its line to the search popup; Escape clears it or lets the page
     /// take the keyboard back.
@@ -80,6 +85,12 @@ impl TitleBar {
         let activity = state::ActivityFeed::global(cx);
         cx.observe(&notifications, |_, _, cx| cx.notify()).detach();
         cx.observe(&activity, |_, _, cx| cx.notify()).detach();
+        for library in [
+            Library::for_kind(cx, state::MediaKind::Anime),
+            Library::for_kind(cx, state::MediaKind::Manga),
+        ] {
+            cx.observe(&library, |_, _, cx| cx.notify()).detach();
+        }
         // A failed like speaks through the shell's toasts, the way the
         // library's save failures do.
         cx.subscribe(&activity, |this, _, event: &state::ActivityEvent, cx| {
@@ -98,6 +109,7 @@ impl TitleBar {
         let me = cx.entity_id();
         let notifications_scroll = cx.new(|_| Scrollbar::inset().thin().watching(me));
         let activity_scroll = cx.new(|_| Scrollbar::inset().thin().watching(me));
+        let airing_scroll = cx.new(|_| Scrollbar::inset().thin().watching(me));
         // Dragging the activity panel's scrollbar bypasses the menu's wheel
         // listener, so its guard asks for the next page near the bottom too.
         let activity_scroll_handle = activity_scroll.read(cx).scroll().clone();
@@ -134,6 +146,7 @@ impl TitleBar {
             toasts,
             notifications_scroll,
             activity_scroll,
+            airing_scroll,
             search,
             search_view,
             grabbed: false,
@@ -268,9 +281,23 @@ impl TitleBar {
             )
     }
 
+    /// The compact bar's search trigger: opens the search popup, whose own field takes focus
+    /// and the soft keyboard.
+    fn search_button(&self) -> impl IntoElement {
+        let view = self.search_view.clone();
+        IconButton::new("topbar-search", icons::path("icons/search.svg"))
+            .small()
+            .name("Search")
+            .tooltip("Search")
+            .on_click(move |_, window, cx| {
+                let view = view.clone();
+                view.update(cx, |view, cx| view.open(None, window, cx));
+            })
+    }
+
     /// The back and forward pair. The way to settings stands at the right corner now, beside
     /// the notifications and activity buttons.
-    fn history(&self) -> impl IntoElement {
+    fn history(&self, show_forward: bool) -> impl IntoElement {
         div()
             .flex()
             .flex_none()
@@ -284,39 +311,64 @@ impl TitleBar {
                     .tooltip("Back")
                     .on_click(|_, _, cx| router::back(cx)),
             )
-            .child(
-                IconButton::new("history-forward", icons::path("icons/chevron-right.svg"))
-                    .small()
-                    .disabled(!self.options.can_go_forward)
-                    .tooltip("Forward")
-                    .on_click(|_, _, cx| router::forward(cx)),
-            )
+            .when(show_forward, |row| {
+                row.child(
+                    IconButton::new("history-forward", icons::path("icons/chevron-right.svg"))
+                        .small()
+                        .disabled(!self.options.can_go_forward)
+                        .tooltip("Forward")
+                        .on_click(|_, _, cx| router::forward(cx)),
+                )
+            })
+    }
+
+    /// The narrowest compact bar's overflow: Forward and Activity stay
+    /// reachable without squeezing seven 48px targets into 320px.
+    fn more_button(&self) -> impl IntoElement {
+        let forward = MenuItem::new("topbar-more-forward", "Forward")
+            .icon("icons/chevron-right.svg")
+            .when(!self.options.can_go_forward, MenuItem::disabled)
+            .on_click(|_, _, cx| router::forward(cx));
+        let activity = MenuItem::new("topbar-more-activity", "Activity")
+            .icon("icons/message-circle.svg")
+            .on_click(|_, window, cx| window.dispatch_action(Box::new(input::OpenActivity), cx));
+        Picker::icon("topbar-more", &self.popovers, "icons/ellipsis.svg")
+            .name("More")
+            .tooltip("More")
+            .menu(Menu::new("topbar-more-menu").items([forward, activity]))
     }
 
     /// The right corner, read left to right: the notifications bell, the
     /// Activity button, a rule, and the way to settings. All three hide
     /// behind the gate, where there is no account to notify and no pages to
     /// reach.
-    fn corner(&self, cx: &Context<Self>) -> impl IntoElement {
+    fn corner(&self, tight: bool, cx: &Context<Self>) -> impl IntoElement {
         let theme = *cx.theme();
         div()
             .flex()
             .flex_none()
             .items_center()
-            .gap_1()
-            .pr_2()
+            .when_else(
+                ui::compact_app(cx),
+                |this| this.gap_0().pr_0(),
+                |this| this.gap_1().pr_2(),
+            )
             .occlude()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(self.bell(cx))
-            .child(self.activity_button(cx))
-            .child(
-                div()
-                    .flex_none()
-                    .w(SEGMENT_RULE)
-                    .h(theme.metrics.control_small / 2.)
-                    .mx_1()
-                    .bg(theme.border),
-            )
+            .when(!tight, |row| row.child(self.airing_button(cx)))
+            .when(!tight, |row| row.child(self.activity_button(cx)))
+            .when(!ui::compact_app(cx), |this| {
+                this.child(
+                    div()
+                        .flex_none()
+                        .w(SEGMENT_RULE)
+                        .h(theme.metrics.control_small / 2.)
+                        .mx_1()
+                        .bg(theme.border),
+                )
+            })
+            .when(tight, |row| row.child(self.more_button()))
             .child(
                 IconButton::new("corner-settings", icons::path("icons/settings.svg"))
                     .small()
@@ -347,6 +399,15 @@ impl TitleBar {
                 })
             })
             .menu(self.notifications_menu(cx))
+    }
+
+    /// The upcoming-airing button: a clock picker opening the vertical
+    /// agenda of entries airing next across both libraries.
+    fn airing_button(&self, cx: &Context<Self>) -> impl IntoElement {
+        Picker::icon("topbar-airing", &self.popovers, "icons/clock.svg")
+            .name("Next airing")
+            .tooltip("Next airing")
+            .menu(self.airing_menu(cx))
     }
 
     /// The Activity button. The same popover pattern as the bell, with the
@@ -405,10 +466,83 @@ impl TitleBar {
             .w(PANEL_WIDTH)
             // A bounded body, so a long feed scrolls inside the panel
             // instead of running the window's full height.
-            .max_h(cx.theme().metrics.control * 7.)
+            .max_h(cx.theme().metrics.control * 11.)
             .scrollbar(self.notifications_scroll.clone())
             .header(panel_header("Notifications"))
             .items(items)
+    }
+
+    /// The upcoming-airing panel: a vertical agenda grouped by local day,
+    /// with cover, title, episode and countdown on every row.
+    fn airing_menu(&self, cx: &App) -> Menu {
+        let theme = *cx.theme();
+        let rows: Vec<MenuItem> = match crate::shared::airing::feed(cx) {
+            crate::shared::airing::Feed::Loading => {
+                vec![MenuItem::new("topbar-airing-loading", "").content(panel_skeleton(cx))]
+            }
+            crate::shared::airing::Feed::Failed(reason) => vec![
+                MenuItem::new("topbar-airing-failed", "").content(panel_failed(
+                    "topbar-airing-retry",
+                    &reason,
+                    move |cx| {
+                        for kind in [state::MediaKind::Anime, state::MediaKind::Manga] {
+                            let library = Library::for_kind(cx, kind);
+                            library.update(cx, |library, cx| library.retry(cx));
+                        }
+                    },
+                )),
+            ],
+            crate::shared::airing::Feed::Ready(items) => {
+                if items.is_empty() {
+                    vec![
+                        MenuItem::new("topbar-airing-empty", "").content(
+                            Vacancy::new("Nothing airing from your list.")
+                                .compact()
+                                .icon("icons/clock.svg")
+                                .spoken("topbar-airing-vacancy")
+                                .into_any_element(),
+                        ),
+                    ]
+                } else {
+                    let mut rows = Vec::new();
+                    let mut current_day = None;
+                    for (index, item) in items.iter().enumerate() {
+                        let Some(next) = item
+                            .entry
+                            .media
+                            .as_ref()
+                            .and_then(|media| media.next_airing.as_ref())
+                        else {
+                            continue;
+                        };
+                        let day = crate::shared::airing::day_key(next.airing_at, cx);
+                        if current_day != Some(day) {
+                            current_day = Some(day);
+                            rows.push(
+                                MenuItem::new(
+                                    SharedString::from(format!("topbar-airing-day-{day}")),
+                                    "",
+                                )
+                                .content(airing_day_header(
+                                    crate::shared::airing::day_heading(next.airing_at, cx),
+                                    cx,
+                                )),
+                            );
+                        }
+                        rows.push(airing_row(item, index, index == 0, cx));
+                    }
+                    rows
+                }
+            }
+        };
+
+        Menu::new("topbar-airing-menu")
+            .name("Next airing")
+            .w(AIRING_WIDTH)
+            .max_h(theme.metrics.control * 12.)
+            .scrollbar(self.airing_scroll.clone())
+            .header(panel_header("Next airing"))
+            .items(rows)
     }
 
     /// The activity panel: the same shape as the notifications panel, with
@@ -482,18 +616,20 @@ impl TitleBar {
             .w(PANEL_WIDTH)
             // A bounded body, so a long feed scrolls inside the panel
             // instead of running the window's full height.
-            .max_h(cx.theme().metrics.control * 7.)
+            .max_h(cx.theme().metrics.control * 11.)
             .scrollbar(self.activity_scroll.clone())
             .header(panel_header("Activity"))
             .items(items)
     }
 }
 
-/// One notifications row: the work's cover where the notification is about
-/// one, the actor's avatar where it is about a person, the kind's icon
-/// otherwise — the per-type summary and the relative time beside it.
+/// One notifications row: the face (cover, actor avatar, or kind icon), the
+/// actor or kind heading with the relative time, the one-line action, and
+/// the notification's context as a quoted detail line when the API sent one.
 fn notification_row(notification: &Notification, cx: &App) -> MenuItem {
     let theme = *cx.theme();
+    let pad = theme.metrics.pad;
+    let face_size = theme.metrics.control_small;
     let face = crate::shared::row_face(
         notification.media_cover.clone(),
         notification
@@ -501,25 +637,110 @@ fn notification_row(notification: &Notification, cx: &App) -> MenuItem {
             .as_ref()
             .and_then(|actor| actor.avatar.large.clone()),
         notification_icon(notification.kind),
-        px(20.),
+        face_size,
     );
-    let summary = MenuItem::new(
+    let leading = match face {
+        crate::shared::RowFace::Cover(face) | crate::shared::RowFace::Avatar(face) => face,
+        crate::shared::RowFace::Icon(icon) => panel_icon(icon, face_size, cx),
+    };
+    let header = notification
+        .actor
+        .as_ref()
+        .map(|actor| actor.name.as_str())
+        .filter(|name| !name.is_empty())
+        .map(str::to_owned)
+        .unwrap_or_else(|| notification_heading(notification.kind).to_owned());
+    let action = notification_action(notification);
+    let context = notification_context(notification);
+    let time = ago(notification.created_at);
+    let content = div()
+        .flex()
+        .items_start()
+        .gap(pad * 1.25)
+        .w_full()
+        .min_w_0()
+        .child(leading)
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap(pad / 4.)
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .text_size(theme.text(Text::Small))
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                .child(header),
+                        )
+                        .when_some(time, |line, time| {
+                            line.child(
+                                div()
+                                    .flex_none()
+                                    .font_features(tabular())
+                                    .text_size(theme.text(Text::Tiny))
+                                    .text_color(theme.muted_foreground)
+                                    .child(time),
+                            )
+                        }),
+                )
+                .child(
+                    div()
+                        .w_full()
+                        .min_w_0()
+                        .line_clamp(2)
+                        .line_height(gpui::relative(LEADING))
+                        .text_size(theme.text(Text::Small))
+                        .child(action),
+                )
+                .when_some(context, |column, context| {
+                    column.child(
+                        div()
+                            .w_full()
+                            .min_w_0()
+                            .mt(pad / 4.)
+                            .pl(pad * 3. / 4.)
+                            .border_l_2()
+                            .border_color(theme.border)
+                            .line_clamp(2)
+                            .line_height(gpui::relative(LEADING))
+                            .text_size(theme.text(Text::Tiny))
+                            .text_color(theme.muted_foreground)
+                            .child(context),
+                    )
+                }),
+        );
+    MenuItem::new(
         SharedString::from(format!("topbar-notification-{}", notification.id)),
-        state::notification_summary(notification),
+        "",
     )
-    .when_some(ago(notification.created_at), |item, time| {
-        item.trailing(
-            Label::new(time)
-                .text_size(theme.text(Text::Tiny))
+    .content(content)
+}
+
+/// A kind icon drawn in a row-sized slot for faces with neither cover nor avatar.
+fn panel_icon(icon: &'static str, size: Pixels, cx: &App) -> AnyElement {
+    let theme = *cx.theme();
+    div()
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .size(size)
+        .child(
+            gpui::svg()
+                .path(icons::path(icon))
+                .size(theme.text(Text::Small))
                 .text_color(theme.muted_foreground),
         )
-    });
-    match face {
-        crate::shared::RowFace::Cover(face) | crate::shared::RowFace::Avatar(face) => {
-            summary.leading(face)
-        }
-        crate::shared::RowFace::Icon(icon) => summary.icon(icon),
-    }
+        .into_any_element()
 }
 
 /// One activity row: the shared enriched row content — attribution, action
@@ -532,6 +753,7 @@ fn activity_row(
     cx: &App,
     toasts: &Entity<ToastStack>,
 ) -> MenuItem {
+    let theme = *cx.theme();
     let on_open = {
         let url = state::activity_permalink(activity);
         Rc::new(move |_: &gpui::ClickEvent, _: &mut gpui::Window, cx: &mut App| cx.open_url(&url))
@@ -542,8 +764,7 @@ fn activity_row(
             activity,
             cx,
             toasts,
-            px(20.),
-            crate::shared::activity_row::ContentMode::Compact,
+            theme.metrics.control_small,
             Some(on_open),
         ),
     )
@@ -576,6 +797,93 @@ fn notification_icon(kind: NotificationKind) -> &'static str {
         | NotificationKind::CharacterSubmissionUpdate => "icons/pencil.svg",
         NotificationKind::Unknown => "icons/bell.svg",
     }
+}
+
+/// A day divider inside the airing agenda.
+fn airing_day_header(label: SharedString, cx: &App) -> AnyElement {
+    let theme = *cx.theme();
+    div()
+        .flex()
+        .items_center()
+        .gap_2()
+        .w_full()
+        .child(
+            Label::new(label)
+                .eyebrow()
+                .text_color(theme.muted_foreground),
+        )
+        .child(div().flex_1().h(px(1.)).bg(theme.border))
+        .into_any_element()
+}
+
+/// One row of the airing agenda: cover, title, episode/countdown and clock time.
+fn airing_row(
+    item: &crate::shared::airing::Item,
+    index: usize,
+    up_next: bool,
+    cx: &App,
+) -> MenuItem {
+    let theme = *cx.theme();
+    let Some(media) = item.entry.media.as_ref() else {
+        return MenuItem::new("topbar-airing-missing", "").disabled();
+    };
+    let Some(next) = media.next_airing.as_ref() else {
+        return MenuItem::new("topbar-airing-missing", "").disabled();
+    };
+    let title = display_title(&media.title, title_language(cx)).unwrap_or_else(|| "Unknown".into());
+    let cover = &media.cover_image;
+    let cover = cover
+        .extra_large
+        .clone()
+        .or_else(|| cover.large.clone())
+        .or_else(|| cover.medium.clone());
+    let leading = Artwork::new(cover)
+        .size(px(30.))
+        .wide(px(45.))
+        .corner_radius(theme.radius)
+        .fallback(icons::path(match item.kind {
+            router::MediaKind::Anime => "icons/tv.svg",
+            router::MediaKind::Manga => "icons/library-big.svg",
+        }))
+        .flex_none()
+        .into_any_element();
+    let episode = match item.kind {
+        router::MediaKind::Anime => format!("EP {}", next.episode),
+        router::MediaKind::Manga => format!("CH {}", next.episode),
+    };
+    let detail = SharedString::from(format!(
+        "{} · {}",
+        if up_next {
+            format!("Up next · {episode}")
+        } else {
+            episode
+        },
+        crate::shared::airing::countdown_short(next.countdown_seconds),
+    ));
+    let detail_view = Label::new(detail)
+        .text_size(theme.text(Text::Tiny))
+        .text_color(if up_next {
+            theme.selection
+        } else {
+            theme.muted_foreground
+        })
+        .into_any_element();
+    let time = div()
+        .flex()
+        .flex_col()
+        .items_end()
+        .child(
+            Label::new(crate::shared::airing::clock_time(next.airing_at, cx))
+                .font_features(tabular())
+                .text_size(theme.text(Text::Small)),
+        )
+        .into_any_element();
+    let destination = router::Destination::Media(item.kind, item.media_id.get().to_string().into());
+    MenuItem::new(SharedString::from(format!("topbar-airing-{index}")), title)
+        .leading(leading)
+        .detail(detail_view)
+        .trailing(time)
+        .on_click(move |_, _, cx| router::navigate(destination.clone(), cx))
 }
 
 /// The heading a panel opens with.
@@ -718,7 +1026,9 @@ fn panel_failed(
 impl Render for TitleBar {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = *cx.theme();
-        let height = ui::snapped(theme.metrics.title_bar, window);
+        let touch = ui::compact(window);
+        let tight = touch && window.viewport_size().width < px(360.);
+        let height = super::title_bar_height(window, cx);
         let content = self.options.content.clone();
         // While the open activity panel still has pages, re-check the panel's
         // own scrollbar once the frame has laid out: nearing its bottom asks
@@ -803,9 +1113,11 @@ impl Render for TitleBar {
                     .flex()
                     .flex_none()
                     .items_center()
-                    .pl_2()
-                    .pr_1()
-                    .gap_1()
+                    .when_else(
+                        touch,
+                        |this| this.pl_0().pr_0().gap_0(),
+                        |this| this.pl_2().pr_1().gap_1(),
+                    )
                     // Behind the gate there is no sidebar to fold.
                     .when(!self.options.gated, |this| this.child(self.toggle())),
             )
@@ -817,7 +1129,13 @@ impl Render for TitleBar {
                     .items_center()
                     // Behind the gate there is no history to walk either; the
                     // content keeps its centred place.
-                    .when(!self.options.gated, |this| this.child(self.history()))
+                    .when(!self.options.gated, |this| {
+                        let this = this.child(self.history(!tight));
+                        match touch {
+                            true => this.child(self.search_button()),
+                            false => this,
+                        }
+                    })
                     // The content stands centred between the history pair and the
                     // corner buttons, as near to the window's middle as that room allows.
                     .child(
@@ -832,11 +1150,15 @@ impl Render for TitleBar {
                         ),
                     ),
             )
-            // Behind the gate there is no account to search with. The corner
-            // comes after the overlay so its buttons stay on top of the field
-            // should a very narrow window ever bring them close.
+            // Behind the gate there is no account to search with. On the
+            // compact layout the search is a touch button beside history and
+            // the corner panels sit in the flow instead of over an overlay.
             .when(!self.options.gated, |this| {
-                this.child(self.search_overlay(cx)).child(self.corner(cx))
+                let this = match touch {
+                    true => this,
+                    false => this.child(self.search_overlay(cx)),
+                };
+                this.child(self.corner(tight, cx))
             })
             // The window controls close the bar on the right, in the desktop's
             // minimize, maximize-or-restore, close order. `leading` is false for
@@ -851,7 +1173,7 @@ impl Render for TitleBar {
                         .flex_none()
                         .h_full()
                         .items_center()
-                        .pr_2()
+                        .when_else(touch, |this| this.pr_0(), |this| this.pr_2())
                         .child(WindowControls::new(false)),
                 )
             })

@@ -1,0 +1,33 @@
+[package]
+name = "animoe-android"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+
+[lib]
+name = "animoe_android"
+crate-type = ["cdylib"]
+path = "src/lib.rs"
+
+[dependencies]
+app = { path = "..", default-features = false }
+android-activity = { version = "0.6.2", features = ["native-activity"] }
+gpui-mobile = { path = "vendor/gpui-mobile", default-features = false, features = [
+    "clipboard",
+    "notifications",
+    "url_launcher",
+] }
+log = "0.4"
+rustls-platform-verifier = "0.7.1"
+
+[workspace]
+
+[profile.dev]
+debug = 0
+
+[profile.release]
+debug = 0
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

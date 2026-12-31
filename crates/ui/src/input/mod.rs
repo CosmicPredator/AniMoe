@@ -1,11 +1,12 @@
 use std::ops::Range;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use gpui::actions;
 use gpui::{
     App, Bounds, ClipboardItem, ClipboardKind, Context, EntityInputHandler, FocusHandle, Focusable,
     Global, MouseButton, MouseDownEvent, MouseUpEvent, Pixels, Point, ShapedLine, SharedString,
-    UTF16Selection, Window, point, px,
+    Task, UTF16Selection, Window, point, px,
 };
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -357,6 +358,8 @@ pub struct Input {
     /// the menu closes on that press without an item picked, the press dismissed it and the field
     /// lets go of the focus.
     pressed_out: bool,
+    /// The pending touch long-press that opens the edit menu, cancelled by a release or drag.
+    long_press: Option<Task<()>>,
     /// When the focus ring last came or went, so the render can fade it between the two.
     ring: crate::motion::Movement,
 }
@@ -390,6 +393,7 @@ impl Input {
             selected_word: None,
             context_menu: None,
             pressed_out: false,
+            long_press: None,
             ring: crate::motion::Movement::new(false),
         }
     }
@@ -824,6 +828,7 @@ impl Input {
     ) {
         cx.stop_propagation();
         self.pressed_out = false;
+        self.long_press = None;
         self.focus(window, cx);
         #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         if event.button == MouseButton::Middle {
@@ -839,6 +844,9 @@ impl Input {
         }
         self.context_menu = None;
         self.selecting = true;
+        if event.button == MouseButton::Left && crate::layout::compact_app(cx) {
+            self.start_long_press(event.position, cx);
+        }
         let offset = self.offset_for(event.position);
         match (event.click_count, event.modifiers.shift) {
             (0 | 1, true) => {
@@ -855,6 +863,25 @@ impl Input {
                 self.select_all(&SelectAll, window, cx);
             }
         }
+    }
+
+    /// Starts the touch long-press timer that opens the edit menu, which makes cut, copy and
+    /// paste reachable without a right click or keyboard shortcut.
+    fn start_long_press(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) {
+        let weak = cx.weak_entity();
+        self.long_press = Some(cx.spawn(async move |_, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(450))
+                .await;
+            weak.update(cx, |this, cx| {
+                if this.selecting && this.context_menu.is_none() {
+                    this.selecting = false;
+                    this.context_menu = Some(at);
+                    cx.notify();
+                }
+            })
+            .ok();
+        }));
     }
 
     /// Lets go of the focus when a press lands outside the field, so a click on the page around
@@ -914,6 +941,7 @@ impl Input {
         if !self.selecting {
             return;
         }
+        self.long_press = None;
         let offset = self.offset_for(position);
         match self.selected_word.clone() {
             Some(anchor) => self.select_words(anchor, offset, cx),
@@ -924,6 +952,7 @@ impl Input {
     fn on_mouse_up(&mut self, _: &MouseUpEvent, _: &mut Window, _: &mut Context<Self>) {
         self.selecting = false;
         self.selected_word = None;
+        self.long_press = None;
     }
 
     /// The text offset nearest to `position`. A point left of the line takes its visual start,

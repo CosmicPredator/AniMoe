@@ -245,13 +245,28 @@ impl Transport for ReqwestTransport {
 }
 
 fn classify_error(error: reqwest::Error) -> TransportError {
+    let detail = error_chain(&error);
     if error.is_timeout() {
         TransportError::Timeout
     } else if error.is_connect() {
-        TransportError::Connect(error.to_string())
+        TransportError::Connect(detail)
     } else if error.is_body() || error.is_decode() {
-        TransportError::Body(error.to_string())
+        TransportError::Body(detail)
     } else {
-        TransportError::Other(error.to_string())
+        TransportError::Other(detail)
     }
+}
+
+/// Formats the full error chain; `reqwest`'s Display only names the outer
+/// layer (e.g. "error decoding response body") and hides the transport cause
+/// needed to diagnose failures on platforms without a terminal.
+fn error_chain(error: &dyn std::error::Error) -> String {
+    let mut detail = error.to_string();
+    let mut source = error.source();
+    while let Some(cause) = source {
+        detail.push_str(": ");
+        detail.push_str(&cause.to_string());
+        source = cause.source();
+    }
+    detail
 }

@@ -177,6 +177,7 @@ impl Root {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let trail = router::trail(cx);
         let appearance = cx.new(|cx| Appearance::new(window, cx));
+        window.set_zoom(appearance.read(cx).scale(), cx);
         let toasts = cx.new(crate::chrome::ToastStack::new);
         let workspace = cx.new(Workspace::new);
         // The floating search popup rides on the state's search store, which
@@ -616,6 +617,41 @@ impl Root {
         router::navigate(destination, cx);
     }
 
+    /// Android's Back button (or the bound Escape key on Android) closes the
+    /// topmost shell layer first, then walks history, and finally leaves the
+    /// app at the root. Desktop keeps its existing history-only handling.
+    fn back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // Desktop keeps its existing history-only behaviour; the layered
+        // dismiss-and-quit sequence is Android's hardware/gesture Back.
+        if cx.platform_info().os != gpui::OperatingSystem::Android {
+            router::back(cx);
+            return;
+        }
+        if self.dialog {
+            self.dialog_focus.release(window, cx);
+            self.dialog = false;
+            cx.notify();
+            return;
+        }
+        if self.screens.search.read(cx).is_visible() {
+            self.screens
+                .search
+                .update(cx, |view, cx| view.close(window, cx));
+            return;
+        }
+        if self
+            .workspace
+            .update(cx, |workspace, cx| workspace.close_drawer_on_back(cx))
+        {
+            return;
+        }
+        if self.trail.read(cx).can_go_back() {
+            router::back(cx);
+            return;
+        }
+        cx.quit();
+    }
+
     /// The demo dialog, with a field, an aside and the two answers. Opening takes the focus
     /// with it and every close hands it back, so the dialog's focus lives in a `ModalFocus`
     /// rather than a bare handle.
@@ -661,6 +697,10 @@ impl Root {
 impl Render for Root {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         window.set_rem_size(cx.theme().font_size);
+        window.set_zoom(self.appearance.read(cx).scale(), cx);
+
+        ui::publish_compact(window, cx);
+        let insets = window.insets().effective();
 
         // The shell loses its sidebar behind the gate; the flag moves only on
         // a change, so the workspace never repaints for nothing.
@@ -751,6 +791,18 @@ impl Render for Root {
             .flex_col()
             .w_full()
             .h_full()
+            .when(
+                insets.top > gpui::px(0.)
+                    || insets.bottom > gpui::px(0.)
+                    || insets.left > gpui::px(0.)
+                    || insets.right > gpui::px(0.),
+                |root| {
+                    root.pt(insets.top)
+                        .pr(insets.right)
+                        .pb(insets.bottom)
+                        .pl(insets.left)
+                },
+            )
             .when_some(radius, |root, radius| {
                 root.rounded(radius).overflow_hidden()
             })
@@ -797,7 +849,7 @@ impl Render for Root {
             .on_mouse_move(|event, window, cx| {
                 ui::MiddleScroll::follow(event.position, window, cx);
             })
-            .on_action(|_: &NavigateBack, _, cx| router::back(cx))
+            .on_action(cx.listener(|this, _: &NavigateBack, window, cx| this.back(window, cx)))
             .on_action(|_: &NavigateForward, _, cx| router::forward(cx))
             .on_action(cx.listener(|this, _: &OpenHome, _, cx| this.open(Destination::Home, cx)))
             .on_action(|_: &OpenShowcase, _, cx| router::navigate(Destination::Showcase, cx))
@@ -849,7 +901,7 @@ impl Render for Root {
                 self.title_bar.clone().cached(
                     StyleRefinement::default()
                         .w_full()
-                        .h(ui::snapped(theme.metrics.title_bar, window))
+                        .h(crate::chrome::title_bar_height(window, cx))
                         .flex_none(),
                 ),
             )

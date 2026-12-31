@@ -6,8 +6,9 @@ use std::rc::Rc;
 use gpui::accesskit::Role;
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, ClickEvent, ElementId, Hsla, IntoElement, MouseDownEvent, Pixels, RenderOnce,
-    SharedString, Window, div, img, linear_color_stop, linear_gradient, px, relative, svg,
+    AnyElement, App, ClickEvent, ElementId, Hsla, IntoElement, MouseButton, MouseDownEvent, Pixels,
+    RenderOnce, SharedString, Window, div, img, linear_color_stop, linear_gradient, px, relative,
+    svg,
 };
 use router::MediaKind;
 use ui::{
@@ -339,6 +340,7 @@ impl RenderOnce for MediaCard {
         let label = self.title.clone();
         let opened = self.on_open.clone();
         let menued = self.on_menu.clone();
+        let touch = ui::compact(window);
         let hint = self.hint.clone();
         let highlighted = hint.is_some();
         let mut about = Vec::new();
@@ -421,8 +423,15 @@ impl RenderOnce for MediaCard {
                         .bottom_0()
                         .px(pad / 2.)
                         .pb(pad / 3.)
-                        .opacity(0.)
-                        .group_hover("media-card", |overlay| overlay.opacity(1.))
+                        .when_else(
+                            touch,
+                            |overlay| overlay.opacity(1.),
+                            |overlay| {
+                                overlay
+                                    .opacity(0.)
+                                    .group_hover("media-card", |overlay| overlay.opacity(1.))
+                            },
+                        )
                         .bg(theme.overlay)
                         .text_size(theme.text(Text::Tiny))
                         .text_color(theme.overlay_foreground)
@@ -505,12 +514,42 @@ impl RenderOnce for MediaCard {
             .when_some(opened, |card, opened| {
                 card.on_click(move |event, window, cx| opened(event, window, cx))
             })
-            .when_some(menued, |card, menued| {
+            .when_some(menued.clone(), |card, menued| {
                 card.on_mouse_down(gpui::MouseButton::Right, move |event, window, cx| {
                     menued(event, window, cx)
                 })
             })
             .pressing(&id, PRESS_SCALE_CARD, window, cx)
+            .when(touch && menued.is_some(), |card| {
+                let menued = menued.clone().expect("checked above");
+                card.child(
+                    div()
+                        .absolute()
+                        .top(pad / 2.)
+                        .left(pad / 2.)
+                        .occlude()
+                        .child(
+                            IconButton::new(
+                                (id.clone(), "menu"),
+                                icons::path("icons/ellipsis.svg"),
+                            )
+                            .small()
+                            .name("More")
+                            .tooltip("More")
+                            .on_click(move |event, window, cx| {
+                                cx.stop_propagation();
+                                let down = MouseDownEvent {
+                                    button: MouseButton::Left,
+                                    position: event.position(),
+                                    modifiers: event.modifiers(),
+                                    click_count: 1,
+                                    first_mouse: false,
+                                };
+                                menued(&down, window, cx);
+                            }),
+                        ),
+                )
+            })
             .child(div().w_full().px(pad / 2.).pt(pad / 2.).child(poster))
             .child(text_block)
             .when(self.selected, |card| {

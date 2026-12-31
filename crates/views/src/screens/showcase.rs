@@ -376,7 +376,7 @@ impl ShowcaseView {
                     .w(theme.metrics.control * 2.)
                     .flex()
                     .justify_center()
-                    .child(Label::new(SharedString::from(format!("{:.0}", look.font))))
+                    .child(Label::new(SharedString::from(format!("{:.1}", look.font))))
                     .into_any_element(),
                 larger.into_any_element(),
             ],
