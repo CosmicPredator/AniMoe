@@ -46,9 +46,12 @@ async fn penalize_drains_and_blocks() {
 
     let snapshot = limiter.snapshot();
     assert!(snapshot.tokens < 0.5, "tokens drained to 0");
+    // 30 s exceeds the 10 s retry bound, so the block is clamped to that
+    // bound plus the grace period.
+    let expected = limiter.config().max_retry_wait + limiter.config().retry_grace;
     assert!(
-        snapshot.blocked_for >= Duration::from_secs(30),
-        "blocked for retry_after + grace"
+        snapshot.blocked_for >= expected,
+        "blocked for min(retry_after, max_retry_wait) + grace"
     );
 
     // Acquire sleeps through the block window (auto-advanced) and succeeds.
