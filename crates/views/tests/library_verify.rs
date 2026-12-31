@@ -917,6 +917,7 @@ fn bundled_fonts() -> Vec<std::borrow::Cow<'static, [u8]>> {
 }
 
 fn save(frame: &RgbaImage, name: &str) -> String {
+    std::fs::create_dir_all(OUT_DIR).expect("create the screenshot output directory");
     let path = Path::new(OUT_DIR).join(name);
     frame
         .save(&path)

@@ -482,6 +482,7 @@ fn until(cx: &mut HeadlessAppContext, what: &str, mut pred: impl FnMut(&mut App)
 
 /// Writes the frame under [`OUT_DIR`] and answers its path.
 fn save(frame: &RgbaImage, name: &str) -> String {
+    std::fs::create_dir_all(OUT_DIR).expect("create the screenshot output directory");
     let path = Path::new(OUT_DIR).join(name);
     frame
         .save(&path)
