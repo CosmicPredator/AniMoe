@@ -79,7 +79,7 @@ if [[ "${SKIP_APPIMAGE:-0}" != "1" ]]; then
             --executable "$appdir/usr/bin/animoe" \
             --desktop-file "$appdir/usr/share/applications/dev.animoe.desktop" \
             --icon-file "$appdir/usr/share/icons/hicolor/512x512/apps/dev.animoe.png" \
-            --output appimage --no-appstream
+            --output appimage
     )
     built="$(find "$tools" -maxdepth 1 -name '*.AppImage' ! -name linuxdeploy.AppImage | head -n1)"
     if [[ -z "$built" ]]; then

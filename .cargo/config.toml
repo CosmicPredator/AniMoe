@@ -1,6 +1,0 @@
-# Precompiled D3D11 shaders so `cargo xwin build --release` works from Linux
-# and macOS (gpui_renderer_d3d11's Windows release build otherwise requires
-# fxc.exe). Regenerate these from GPUI's crates/gpui_renderer_d3d11/src/shaders.hlsl
-# whenever the expected digest in its build.rs changes.
-[env]
-GPUI_SHADERS_DIR = { value = "assets/shaders/gpui-d3d11", relative = true }
