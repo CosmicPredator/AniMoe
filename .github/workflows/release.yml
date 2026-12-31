@@ -349,50 +349,6 @@ jobs:
             gh release create "$RELEASE_TAG" dist/* "${args[@]}"
           fi
 
-  publish-winget:
-    name: Publish WinGet manifests
-    needs: [prepare, release]
-    if: needs.prepare.outputs.is_tag == 'true'
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Download Windows installers from the release
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ needs.prepare.outputs.release_tag }}
-          VERSION: ${{ needs.prepare.outputs.version }}
-        run: |
-          mkdir -p dist
-          gh release download "$RELEASE_TAG" --dir dist \
-            --pattern "AniMoe-${VERSION}-windows-x64-setup.exe" \
-            --pattern "AniMoe-${VERSION}-windows-arm64-setup.exe"
-
-      - name: Generate manifests
-        env:
-          RELEASE_TAG: ${{ needs.prepare.outputs.release_tag }}
-          VERSION: ${{ needs.prepare.outputs.version }}
-        run: |
-          python scripts/winget_manifests.py --version "$env:VERSION" --tag "$env:RELEASE_TAG" --dist dist --out winget
-
-      - name: Download wingetcreate
-        shell: pwsh
-        run: |
-          Invoke-WebRequest -Uri "https://github.com/microsoft/winget-create/releases/latest/download/wingetcreate.exe" -OutFile "wingetcreate.exe"
-
-      - name: Submit manifests to winget-pkgs
-        shell: pwsh
-        env:
-          WINGET_KEY: ${{ secrets.WINGET_KEY }}
-          VERSION: ${{ needs.prepare.outputs.version }}
-        run: |
-          $manifest = "winget\manifests\c\CosmicPredator\AniMoe\$env:VERSION"
-          .\wingetcreate.exe submit $manifest --token $env:WINGET_KEY
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
   publish-aur:
     name: Publish animoe-bin to AUR
     needs: [prepare, release]

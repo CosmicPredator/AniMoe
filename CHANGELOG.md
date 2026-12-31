@@ -20,7 +20,7 @@ All notable changes to AniMoe are documented here.
 - Desktop notification popups for new AniList notifications on Linux, macOS and Windows.
 - Native charts for profile statistics (score/format/status distributions, genres, tags, staff, studios, voice actors and years).
 - Linux releases: `.deb`, `.rpm`, AppImage and tarball; Windows `.zip` and Inno Setup installer (x64 and arm64); macOS `.dmg` and `.tar.gz` `.app` bundle (Intel and Apple Silicon).
-- AUR package `animoe-bin` and WinGet manifest publishing.
+- AUR package `animoe-bin`.
 
 ### Licences
 
