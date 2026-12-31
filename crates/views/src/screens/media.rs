@@ -24,13 +24,13 @@ use gpui::accesskit::Role;
 use gpui::prelude::*;
 use gpui::{
     AnyElement, App, Context, Entity, FocusHandle, Focusable, FontWeight, Global, IntoElement,
-    Pixels, Render, SharedString, Subscription, WeakEntity, Window, div, px, relative, svg,
+    Pixels, Render, SharedString, WeakEntity, Window, div, px, relative, svg,
 };
 use router::{Destination, LibraryTab, MediaKind, navigate};
 use state::{
-    CharacterRole, DetailsState, EntryEdit, FuzzyDate, Library, LibraryEvent, LibraryState, Media,
-    MediaActivity, MediaDetails, MediaDetailsEvent, MediaId, MediaListEntry, MediaListStatus,
-    MediaRelation, MediaSource, MediaTag, NextAiring, Review, ScoreDistribution, Trailer,
+    CharacterRole, DetailsState, EntryEdit, FuzzyDate, Library, LibraryState, Media, MediaActivity,
+    MediaDetails, MediaDetailsEvent, MediaId, MediaListEntry, MediaListStatus, MediaRelation,
+    MediaSource, MediaTag, NextAiring, Review, ScoreDistribution, Trailer,
 };
 use ui::{
     ActiveTheme as _, Artwork, Avatar, Badge, Button, Checkbox, Glowing as _, Input, Label,
@@ -38,8 +38,6 @@ use ui::{
 };
 
 use crate::chrome::Chrome;
-use crate::chrome::ToastStack;
-use crate::chrome::toasts::ToastRequest;
 use crate::shared::date::relative_time;
 use crate::shared::entry_editor::{self, EntryEditorHost, EntryEditorState};
 use crate::shared::markdown::Markdown;
@@ -146,7 +144,6 @@ pub struct MediaView {
     /// The list activity around the media on screen, loaded when the Social
     /// tab opens.
     social: Entity<MediaActivity>,
-    toasts: Entity<ToastStack>,
     kind: MediaKind,
     /// The destination payload on screen, kept so a re-show of the same page
     /// does not reset anything.
@@ -163,9 +160,6 @@ pub struct MediaView {
     /// The dub language the Characters tab credits. Only in force while the
     /// media carries an English cast at all (see [`VaLanguage`]).
     va_language: VaLanguage,
-    /// The library save-failure subscription of the kind on screen; replaced
-    /// when the kind changes.
-    save_watch: Option<Subscription>,
     /// The shared list-entry editor modal, over the details page.
     editor: EntryEditorState,
     bar: Entity<Scrollbar>,
@@ -205,7 +199,7 @@ impl Focusable for MediaView {
 impl MediaView {
     /// Builds the screen over the running app's details store, registering
     /// it as the crate's one media screen.
-    pub fn new(toasts: Entity<ToastStack>, cx: &mut Context<Self>) -> Self {
+    pub fn new(cx: &mut Context<Self>) -> Self {
         let details = MediaDetails::global(cx);
         let kind = MediaKind::Anime;
         let me = cx.entity_id();
@@ -233,11 +227,10 @@ impl MediaView {
         let chrome = Chrome::entity(cx);
         cx.observe(&chrome, |_, _, cx| cx.notify()).detach();
 
-        let mut view = Self {
+        let view = Self {
             details,
             library,
             social,
-            toasts,
             kind,
             shown: None,
             parsed: None,
@@ -245,12 +238,10 @@ impl MediaView {
             tab: MediaTab::Overview,
             spoilers: false,
             va_language: VaLanguage::Japanese,
-            save_watch: None,
             editor: EntryEditorState::new(cx),
             bar,
             focus: cx.focus_handle(),
         };
-        view.watch_saves(cx);
         // The harness reaches the screen through this registration.
         cx.set_global(Registered(cx.entity()));
         view
@@ -343,32 +334,8 @@ impl MediaView {
         if Library::for_kind(cx, state_kind(kind)) != self.library {
             self.library = Library::for_kind(cx, state_kind(kind));
             cx.observe(&self.library, |_, _, cx| cx.notify()).detach();
-            self.watch_saves(cx);
         }
         cx.notify();
-    }
-
-    /// Subscribes to the library on screen's save failures, so a step that
-    /// could not save explains itself once. The old subscription is dropped,
-    /// which ends it.
-    fn watch_saves(&mut self, cx: &mut Context<Self>) {
-        let library = self.library.clone();
-        let subscription = cx.subscribe(&library, |this, _, event: &LibraryEvent, cx| {
-            let LibraryEvent::SaveFailed { reason, .. } = event else {
-                return;
-            };
-            let reason = reason.clone();
-            this.toasts.update(cx, |stack, cx| {
-                stack.push(
-                    ToastRequest::new("The change did not save")
-                        .detail(reason)
-                        .icon(icons::path("icons/circle-alert.svg"))
-                        .tint(cx.theme().status_error),
-                    cx,
-                );
-            });
-        });
-        self.save_watch = Some(subscription);
     }
 
     // ------------------------------------------------------- list editor

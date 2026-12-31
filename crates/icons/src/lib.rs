@@ -10,6 +10,8 @@ pub const BASE: &str = "lucide";
 pub const SAMPLES: &[&str] = &["house", "heart-filled", "play-filled", "shuffle", "search"];
 
 const SHARED: &str = "common";
+/// Rank badges live beside icon packs but are addressed directly, not themes.
+const RANK: &str = "rank";
 const KIND: &str = ".svg";
 
 include!(concat!(env!("OUT_DIR"), "/packs.rs"));
@@ -54,7 +56,9 @@ impl Pack {
 }
 
 pub fn packs() -> impl Iterator<Item = &'static Pack> {
-    PACKS.iter().filter(|pack| pack.id != SHARED)
+    PACKS
+        .iter()
+        .filter(|pack| pack.id != SHARED && pack.id != RANK)
 }
 
 pub fn pack(id: &str) -> Option<&'static Pack> {
@@ -69,7 +73,7 @@ pub fn active() -> &'static Pack {
 pub fn set(id: &str) {
     let chosen = PACKS
         .iter()
-        .position(|pack| pack.id == id && pack.id != SHARED)
+        .position(|pack| pack.id == id && pack.id != SHARED && pack.id != RANK)
         .or_else(|| PACKS.iter().position(|pack| pack.id == BASE))
         .unwrap_or_default();
 

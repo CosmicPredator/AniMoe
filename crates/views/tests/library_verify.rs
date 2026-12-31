@@ -63,9 +63,9 @@ fn a_subnav_click_navigates_and_back_returns() {
     settle(&mut cx, handle);
 
     // Open the header's status picker, then pick the Planning row from its menu.
-    click(&mut cx, handle, 936., 60.);
+    click(&mut cx, handle, 808., 132.);
     settle(&mut cx, handle);
-    click(&mut cx, handle, 870., 124.);
+    click(&mut cx, handle, 780., 196.);
     settle(&mut cx, handle);
     let frame = cx.capture_screenshot(handle.into()).expect("frame");
     println!(
@@ -161,14 +161,14 @@ fn the_progress_stepper_clamps_at_both_ends() {
     begin(&mut cx, media);
     // Frieren: 7 of 28. One step down first proves the click lands.
     set_progress(&mut cx, handle, "5");
-    click(&mut cx, handle, 757., 204.); // minus
+    click(&mut cx, handle, 762., 229.); // minus
     assert_eq!(
         progress_text(&mut cx, handle).as_deref(),
         Some("4"),
         "the minus button steps down"
     );
     set_progress(&mut cx, handle, "6");
-    click(&mut cx, handle, 791., 204.); // plus
+    click(&mut cx, handle, 792., 229.); // plus
     assert_eq!(
         progress_text(&mut cx, handle).as_deref(),
         Some("7"),
@@ -176,16 +176,16 @@ fn the_progress_stepper_clamps_at_both_ends() {
     );
 
     set_progress(&mut cx, handle, "0");
-    click(&mut cx, handle, 757., 204.);
-    click(&mut cx, handle, 757., 204.);
+    click(&mut cx, handle, 762., 229.);
+    click(&mut cx, handle, 762., 229.);
     assert_eq!(
         progress_text(&mut cx, handle).as_deref(),
         Some("0"),
         "minus cannot step below 0"
     );
     set_progress(&mut cx, handle, "27");
-    click(&mut cx, handle, 791., 204.);
-    click(&mut cx, handle, 791., 204.);
+    click(&mut cx, handle, 792., 229.);
+    click(&mut cx, handle, 792., 229.);
     assert_eq!(
         progress_text(&mut cx, handle).as_deref(),
         Some("28"),
@@ -217,9 +217,9 @@ fn the_score_field_validates_and_only_changed_fields_are_sent() {
     begin(&mut cx, media);
     // Focus the score field (its centre in the editor capture) and replace
     // its content with an out-of-range value through the keyboard.
-    click(&mut cx, handle, 551., 271.);
+    click(&mut cx, handle, 551., 296.);
     keys(&mut cx, handle, &["ctrl-a", "1", "0", "1"]);
-    click(&mut cx, handle, 774., 733.); // Save
+    click(&mut cx, handle, 774., 708.); // Save
     settle(&mut cx, handle);
 
     assert!(cx.update(editing), "a score of 101 holds the editor open");
@@ -240,9 +240,9 @@ fn the_score_field_validates_and_only_changed_fields_are_sent() {
     );
 
     // A non-integer score holds it open too (the parse-failure branch).
-    click(&mut cx, handle, 551., 271.);
+    click(&mut cx, handle, 551., 296.);
     keys(&mut cx, handle, &["ctrl-a", "x"]);
-    click(&mut cx, handle, 774., 733.); // Save
+    click(&mut cx, handle, 774., 708.); // Save
     settle(&mut cx, handle);
     assert!(
         cx.update(editing),
@@ -252,9 +252,9 @@ fn the_score_field_validates_and_only_changed_fields_are_sent() {
 
     // Correct it to 77, the score field alone changes, and commit for real.
     // (The failed Save click drops field focus, so aim the field again first.)
-    click(&mut cx, handle, 551., 271.);
+    click(&mut cx, handle, 551., 296.);
     keys(&mut cx, handle, &["ctrl-a", "7", "7"]);
-    click(&mut cx, handle, 774., 733.);
+    click(&mut cx, handle, 774., 708.);
     settle(&mut cx, handle);
     assert!(!cx.update(editing), "a valid score closes the editor");
     // The optimistic score is visible before the network answers.
@@ -482,7 +482,7 @@ fn a_header_click_maps_into_the_library_sort() {
     settle(&mut cx, handle);
 
     // Title header, first click: the library follows to (Title, Ascending).
-    click(&mut cx, handle, 700., 118.);
+    click(&mut cx, handle, 700., 202.);
     until(&mut cx, "the header click to reach the library", |app| {
         let library = Library::global(app).read(app);
         library.sort() == LibrarySort::Title && library.order() == state::SortOrder::Ascending
@@ -494,7 +494,7 @@ fn a_header_click_maps_into_the_library_sort() {
     );
 
     // Second click: the direction flips, in both, once.
-    click(&mut cx, handle, 700., 118.);
+    click(&mut cx, handle, 700., 202.);
     until(&mut cx, "the flip to reach the library", |app| {
         Library::global(app).read(app).order() == state::SortOrder::Descending
     });
@@ -816,6 +816,7 @@ fn open(
         .expect("bundled Inter fonts load into the text system");
     cx.update(|app| app.set_reduce_motion(true));
 
+    let requested = start.clone();
     let mut fixture = None;
     let handle: WindowHandle<views::Root> = cx
         .open_window(
@@ -826,6 +827,7 @@ fn open(
                 window.set_rem_size(cx.theme().font_size);
                 let built = state::testkit::init(cx, setup);
                 fixture = Some(built);
+                support::pin_motion(cx, true);
                 cx.new(|cx| views::Root::new(window, cx))
             },
         )
@@ -834,6 +836,16 @@ fn open(
     // registers these same defaults, and the headless context has none.
     cx.update(|app| app.bind_keys(input::bindings(&BTreeMap::new(), app)));
     cx.simulate_window_scale_factor_change(handle.into(), 1.0);
+    // Restoring the signed-in session replaces the route with the saved
+    // start page; return the harness to the destination it asked for.
+    until(cx, "the session to sign in", |app| {
+        matches!(
+            state::Session::global(app).read(app).state(),
+            state::SessionState::SignedIn(_)
+        )
+    });
+    cx.update(|app| router::replace(requested, app));
+    cx.run_until_parked();
     (handle, fixture.expect("the fixture"))
 }
 

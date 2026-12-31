@@ -111,6 +111,15 @@ fn open_table(cx: &mut TestAppContext, rows: usize, pickable: bool, viewport: Vi
     (view, built, cx)
 }
 
+/// Drains tasks and draws one frame, as old `run_until_parked` used to.
+fn draw_frame(cx: &mut VisualTestContext) {
+    cx.run_until_parked();
+    if let Some(window) = cx.update_app(|app| app.windows().into_iter().next()) {
+        let _ = cx.capture_screenshot(window);
+    }
+    cx.run_until_parked();
+}
+
 /// Focuses the table and dispatches one keyboard action, then parks.
 fn press(view: &Entity<TableState<Counted>>, cx: &mut VisualTestContext, action: &dyn Action) {
     let focus = view.read_with(cx, |table, cx| table.focus_handle(cx));
@@ -367,7 +376,7 @@ async fn only_rows_inside_the_viewport_are_built(cx: &mut TestAppContext) {
         t.set_viewport(seen(px(10000.), px(400.)));
         cx.notify();
     });
-    cx.run_until_parked();
+    draw_frame(&mut cx);
     let moved = built.borrow().clone();
     assert!(!moved.is_empty(), "the new window built rows");
     let min = *moved.iter().min().unwrap();
@@ -432,7 +441,7 @@ async fn the_deck_builds_only_intersecting_rows(cx: &mut TestAppContext) {
     for _ in 0..4 {
         drawn.borrow_mut().clear();
         host.update(&mut cx, |_, cx| cx.notify());
-        cx.run_until_parked();
+        draw_frame(&mut cx);
         let frame = drawn.borrow().clone();
         assert!(
             frame.contains(&0) && frame.contains(&1) && frame.contains(&2),

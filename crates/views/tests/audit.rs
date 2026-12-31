@@ -221,7 +221,7 @@ fn signing_out_leaves_no_trace() {
     );
 
     // Walk somewhere first, so the reset has a trail to clear.
-    cx.update(|app| router::navigate(router::Destination::Home, app));
+    cx.update(|app| router::navigate(router::Destination::Discover(router::MediaKind::Anime), app));
     settle(&mut cx, handle);
     assert!(cx.update(can_go_back), "navigating left a trail to clear");
 
@@ -434,6 +434,7 @@ fn open(
                     None => state::testkit::init(cx, setup),
                 };
                 fixture = Some(built);
+                support::pin_motion(cx, true);
                 cx.new(|cx| views::Root::new(window, cx))
             },
         )

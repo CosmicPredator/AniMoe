@@ -202,7 +202,7 @@ impl Root {
         // shell's toast stack; the entity was built after the toasts for it.
         let library = cx.new(|cx| LibraryView::new(toasts.clone(), cx));
         // The media details screen rides on the state's details store.
-        let media = cx.new(|cx| MediaView::new(toasts.clone(), cx));
+        let media = cx.new(MediaView::new);
         // The review screen rides on the state's review store.
         let review = cx.new(ReviewView::new);
         // The profile screen rides on the state's profile store.

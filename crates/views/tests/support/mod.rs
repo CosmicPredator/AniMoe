@@ -46,6 +46,13 @@ impl HeadlessAppContext {
     }
 
     pub fn run_until_parked(&self) {
+        // Newer GPUI splits task draining from display ticks; old harnesses
+        // expect `run_until_parked` to deliver a frame as well.
+        self.cx.run_until_parked_with_frame();
+    }
+
+    /// Drains ready tasks without delivering a display frame.
+    pub fn run_tasks(&self) {
         self.cx.run_until_parked();
     }
 
@@ -99,6 +106,21 @@ impl Drop for HeadlessAppContext {
         self.cx.quit();
         self.cx.run_until_parked();
     }
+}
+
+/// Pins the appearance still/motion setting before the shell boots, since the
+/// default System setting would otherwise probe the host portal asynchronously.
+pub fn pin_motion(cx: &mut App, still: bool) {
+    let store = state::AppearanceStore::global(cx);
+    store.update(cx, |store, cx| {
+        let mut prefs = store.prefs().clone();
+        prefs.stillness = if still {
+            state::AppearanceStillness::Always
+        } else {
+            state::AppearanceStillness::Never
+        };
+        store.set(prefs, cx);
+    });
 }
 
 fn bgra_to_rgba(frame: BgraImage) -> Result<RgbaImage, String> {

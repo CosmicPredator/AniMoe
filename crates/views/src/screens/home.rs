@@ -41,7 +41,6 @@ use ui::{
 use crate::LibraryView;
 use crate::ToastStack;
 use crate::chrome::Chrome;
-use crate::chrome::toasts::ToastRequest;
 use crate::shared::activity_row::{ContentMode, near_bottom, request_more};
 use crate::shared::media_card::{MediaCard, Step, step_control_sized};
 use crate::shared::status::Status;
@@ -134,27 +133,13 @@ impl HomeView {
         })
         .detach();
         // Both kinds' libraries paint sections here; a save landing or
-        // failing anywhere repaints the page.
+        // failing anywhere repaints the page. Save failures are toasted once
+        // by the library screen, which stays subscribed for the whole session.
         for library in [
             library_of(cx, MediaKind::Anime),
             library_of(cx, MediaKind::Manga),
         ] {
             cx.observe(&library, |_, _, cx| cx.notify()).detach();
-            cx.subscribe(&library, |this, _, event: &state::LibraryEvent, cx| {
-                if let state::LibraryEvent::SaveFailed { reason, .. } = event {
-                    let reason = reason.clone();
-                    this.toasts.update(cx, |stack, cx| {
-                        stack.push(
-                            ToastRequest::new("The change did not save")
-                                .detail(reason)
-                                .icon(icons::path("icons/circle-alert.svg"))
-                                .tint(cx.theme().status_error),
-                            cx,
-                        );
-                    });
-                }
-            })
-            .detach();
         }
         // The page margins the chrome publishes move this page, so it
         // repaints when they do.

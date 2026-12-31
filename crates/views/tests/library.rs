@@ -618,6 +618,7 @@ fn open(
         .expect("bundled Inter fonts load into the text system");
     cx.update(|app| app.set_reduce_motion(true));
 
+    let requested = start.clone();
     let mut fixture = None;
     let handle: WindowHandle<views::Root> = cx
         .open_window(
@@ -628,6 +629,7 @@ fn open(
                 window.set_rem_size(cx.theme().font_size);
                 let built = state::testkit::init(cx, setup);
                 fixture = Some(built);
+                support::pin_motion(cx, true);
                 cx.new(|cx| views::Root::new(window, cx))
             },
         )
@@ -635,6 +637,16 @@ fn open(
 
     // Normalise the TestPlatform's default 2× scale so frames are logical.
     cx.simulate_window_scale_factor_change(handle.into(), 1.0);
+    // Restoring the signed-in session replaces the route with the saved
+    // start page; return the harness to the destination it asked for.
+    until(cx, "the session to sign in", |app| {
+        matches!(
+            state::Session::global(app).read(app).state(),
+            state::SessionState::SignedIn(_)
+        )
+    });
+    cx.update(|app| router::replace(requested, app));
+    cx.run_until_parked();
     (handle, fixture.expect("the fixture"))
 }
 

@@ -51,6 +51,7 @@ fn showcase_renders_headlessly_in_dark_and_light() {
                 router::init(router::Destination::Showcase, cx);
                 window.set_rem_size(cx.theme().font_size);
                 fixture = Some(sign_in_to_dev_fixture(cx));
+                support::pin_motion(cx, true);
                 cx.new(|cx| views::Root::new(window, cx))
             },
         )
@@ -59,6 +60,8 @@ fn showcase_renders_headlessly_in_dark_and_light() {
 
     settle(&mut cx, handle);
     wait_signed_in(&mut cx);
+    cx.update(|app| router::replace(router::Destination::Showcase, app));
+    settle(&mut cx, handle);
 
     // The TestPlatform defaults windows to a 2× scale factor; normalise it so the
     // captured frame is exactly the logical window size.
@@ -169,7 +172,7 @@ fn navigating_to_a_placeholder_and_back_round_trips() {
         "going back re-renders the showcase: mean {after:.1} returns near the original {before:.1}"
     );
     assert!(
-        (after - mean_rgb(&placeholder)).abs() > 1.,
+        frame_shift(&returned, &placeholder) > 1.,
         "the placeholder page and the showcase are different frames"
     );
 }
@@ -266,12 +269,14 @@ fn open_shell(
                 router::init(router::Destination::Showcase, cx);
                 window.set_rem_size(cx.theme().font_size);
                 fixture = Some(sign_in_to_dev_fixture(cx));
+                support::pin_motion(cx, true);
                 cx.new(|cx| views::Root::new(window, cx))
             },
         )
         .expect("headless window opens");
     let fixture = fixture.expect("the session fixture");
     wait_signed_in(cx);
+    cx.update(|app| router::replace(router::Destination::Showcase, app));
     settle(cx, handle);
     cx.simulate_window_scale_factor_change(handle.into(), 1.0);
     settle(cx, handle);
@@ -316,6 +321,24 @@ fn save(frame: &RgbaImage, name: &str) -> String {
         .save(&path)
         .unwrap_or_else(|error| panic!("cannot write {}: {error}", path.display()));
     path.display().to_string()
+}
+
+/// The mean absolute per-pixel difference between two frames, over a decimated sample.
+fn frame_shift(a: &RgbaImage, b: &RgbaImage) -> f64 {
+    const EVERY: u64 = 7;
+    let mut total = 0f64;
+    let mut count = 0f64;
+    for (index, (p, q)) in a.pixels().zip(b.pixels()).enumerate() {
+        if !(index as u64).is_multiple_of(EVERY) {
+            continue;
+        }
+        total += (0..3)
+            .map(|c| (p[c] as f64 - q[c] as f64).abs())
+            .sum::<f64>()
+            / 3.;
+        count += 1.;
+    }
+    total / count.max(1.)
 }
 
 /// The mean of the R, G and B channels over a decimated sample of the frame.

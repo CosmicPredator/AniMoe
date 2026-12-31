@@ -3093,7 +3093,7 @@ mod tests {
             })
         });
         search_pick_clear(&view, 999, &mut cx);
-        cx.run_until_parked();
+        draw_frame(&mut cx);
 
         let shown = -scroll.offset().y - hero;
         let top = head + row * 999.;
@@ -3112,7 +3112,7 @@ mod tests {
         scroll.set_offset(point(px(0.), -row * 20.));
         view.update(&mut cx, |table, _| table.set_viewport(seen_from(row * 20.)));
         search_pick_clear(&view, 1, &mut cx);
-        cx.run_until_parked();
+        draw_frame(&mut cx);
         assert_eq!(scroll.offset().y, -row);
 
         scroll.set_offset(point(px(0.), px(0.)));
@@ -3120,7 +3120,7 @@ mod tests {
             table.set_viewport(seen_from(px(0.)));
             cx.notify();
         });
-        cx.run_until_parked();
+        draw_frame(&mut cx);
         assert_eq!(scroll.offset().y, px(0.));
     }
 
@@ -3128,7 +3128,7 @@ mod tests {
     async fn a_cleared_search_leaves_a_visible_selection_alone(cx: &mut TestAppContext) {
         let (view, scroll, mut cx, _, _) = table(cx);
         search_pick_clear(&view, 1, &mut cx);
-        cx.run_until_parked();
+        draw_frame(&mut cx);
         assert_eq!(scroll.offset().y, px(0.));
     }
 
@@ -3142,7 +3142,7 @@ mod tests {
             table.delegate.pick(500, false, false);
             cx.notify();
         });
-        cx.run_until_parked();
+        draw_frame(&mut cx);
 
         let shown = -scroll.offset().y;
         let top = head + row * 500.;
@@ -3151,6 +3151,15 @@ mod tests {
             "row 500 at {top:?} is outside {shown:?}..{:?}",
             shown + px(400.)
         );
+    }
+
+    /// Drains tasks and draws one frame, as old `run_until_parked` used to.
+    fn draw_frame(cx: &mut VisualTestContext) {
+        cx.run_until_parked();
+        if let Some(window) = cx.update_app(|app| app.windows().into_iter().next()) {
+            let _ = cx.capture_screenshot(window);
+        }
+        cx.run_until_parked();
     }
 
     fn seen_from(top: Pixels) -> Viewport {
