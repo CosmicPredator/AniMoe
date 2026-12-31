@@ -328,8 +328,8 @@ async fn the_collection_document_adds_exactly_the_three_length_fields() {
     let body = body_value(&mock.requests()[0]);
     let query = body["query"].as_str().expect("query string");
 
-    // The media selection inside the collection document must be exactly the
-    // pre-delta shape plus episodes/chapters/volumes: nothing else was added.
+    // The media selection inside the collection document must match the
+    // fields the library rows and offline filters rely on.
     let start = query.find("media {").expect("media selection");
     let block_lines: Vec<&str> = query[start..]
         .lines()
@@ -346,13 +346,21 @@ async fn the_collection_document_adds_exactly_the_three_length_fields() {
             "episodes",
             "chapters",
             "volumes",
+            "synonyms",
             "siteUrl",
             "format",
             "genres",
+            "tags { name category isAdult }",
+            "status",
+            "countryOfOrigin",
             "season",
             "seasonYear",
+            "startDate { year month day }",
+            "averageScore",
+            "popularity",
+            "nextAiringEpisode { airingAt timeUntilAiring episode }",
         ],
-        "the media block carries the base selection plus the length, site and offline-filter fields"
+        "the media block carries the base selection, length, site, metadata and offline-filter fields"
     );
     // Nested title/cover selections stay as they were.
     assert!(
