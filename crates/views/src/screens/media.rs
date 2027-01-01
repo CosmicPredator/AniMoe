@@ -8,17 +8,18 @@
 //! presentation state: the destination it shows, the open tab, the spoiler
 //! toggle and the voice-actor language. Reviews open on their own page.
 //!
-//! Layout: a banner hero with the cover and the title stack beside it, then
-//! a segmented tab bar, then the tab's content in the same page flow — the
-//! tab bar is part of the scroll (no sticky layer), so the hero always leads.
-//! Overview holds the description, the titles, the details grid, the genre
-//! and tag pills (spoilers behind a toggle) and the external links;
-//! Characters is a responsive grid of horizontal character rows with a
-//! Japanese/English voice-actor toggle when a dub cast exists; Staff and
-//! Social are their own shelves; Reviews and Stats render what the details
-//! query carried.
-
-use std::rc::Rc;
+//! Layout: the content opens with the segmented tab bar over the bento
+//! dashboard — a left rail holding the tall cover, titles and links, with
+//! title and scores cards, synopsis and details, and progress and a
+//! characters preview in the main column, and the tags below. On narrow
+//! windows the same cards stack into one column, with the cover beside the
+//! scores while there is room; the dashboard never falls back to a separate
+//! legacy page. Other tabs keep a compact cover-and-title header over their
+//! sections. Overview holds the description, titles, details, genre and tag
+//! pills (spoilers behind a toggle) and external links; Characters is a
+//! responsive grid of horizontal character rows with a Japanese/English
+//! voice-actor toggle when a dub cast exists; Staff and Social are their own
+//! shelves; Reviews and Stats render what the details query carried.
 
 use gpui::accesskit::Role;
 use gpui::prelude::*;
@@ -26,31 +27,40 @@ use gpui::{
     AnyElement, App, Context, Entity, FocusHandle, Focusable, FontWeight, Global, IntoElement,
     Pixels, Render, SharedString, WeakEntity, Window, div, px, relative, svg,
 };
-use router::{Destination, LibraryTab, MediaKind, navigate};
+use router::{Destination, MediaKind, navigate};
 use state::{
     CharacterRole, DetailsState, EntryEdit, FuzzyDate, Library, LibraryState, Media, MediaActivity,
     MediaDetails, MediaDetailsEvent, MediaId, MediaListEntry, MediaListStatus, MediaRelation,
     MediaSource, MediaTag, NextAiring, Review, ScoreDistribution, Trailer,
 };
 use ui::{
-    ActiveTheme as _, Artwork, Avatar, Badge, Button, Checkbox, Glowing as _, Input, Label,
-    POSTER_RATIO, Room, Scrollbar, Scroller, Skeleton, TabBar, Text, Theme, Vacancy, tabular,
+    ActiveTheme as _, Artwork, Avatar, Button, Checkbox, Entrance, Glowing as _, Input, Label,
+    POSTER_RATIO, Room, Scrollbar, Scroller, Skeleton, TabBar, Text, Theme, Vacancy, Veiled as _,
+    tabular,
 };
 
 use crate::chrome::Chrome;
 use crate::shared::date::relative_time;
 use crate::shared::entry_editor::{self, EntryEditorHost, EntryEditorState};
 use crate::shared::markdown::Markdown;
-use crate::shared::media_card::{self, MediaCard};
-use crate::shared::status::{Status, StatusChip};
+use crate::shared::media_card::MediaCard;
+use crate::shared::status::Status;
 
 use super::library_filter::{country_label, format_label, season_label, status_label};
 
+/// The widest the details content column grows on a widescreen window; the
+/// extra room stays as even page margins so the bento cards keep a readable
+/// measure instead of stretching across the whole workspace.
+const DETAILS_MAX_WIDTH: Pixels = px(1120.);
+
 /// The width the page's content column takes, kept at a poster-width floor
-/// for narrow windows — the same arithmetic the library page runs.
+/// for narrow windows and capped for widescreen ones.
 fn content_width(window: &mut Window, cx: &App) -> Pixels {
     let theme = *cx.theme();
-    (Chrome::page(window, cx) - theme.metrics.pad * 2.).max(theme.metrics.poster * 2.)
+    let floor = theme.metrics.poster * 2.;
+    (Chrome::page(window, cx) - theme.metrics.pad * 2.)
+        .min(DETAILS_MAX_WIDTH.max(floor))
+        .max(floor)
 }
 
 /// How wide a tile in a shelf stands: a share of the poster token, so every
@@ -66,6 +76,11 @@ const STAFF_TILE: f32 = 0.55;
 /// The blocks of a review body a card previews; the full review opens on
 /// its own page.
 const REVIEW_PREVIEW: usize = 3;
+/// The narrowest content column that lays out the bento dashboard's side
+/// rail; narrower windows stack the same cards in one column.
+const BENTO_WIDE_WIDTH: Pixels = px(900.);
+/// The bento dashboard's right rail share of the content width.
+const BENTO_RIGHT_SHARE: f32 = 0.27;
 
 /// A section of the media page, under the hero's tab bar.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -161,6 +176,8 @@ pub struct MediaView {
     va_language: VaLanguage,
     /// The shared list-entry editor modal, over the details page.
     editor: EntryEditorState,
+    /// The entrance playing while the tab's content swaps in.
+    tab_transition: Option<Entrance>,
     bar: Entity<Scrollbar>,
     focus: FocusHandle,
 }
@@ -238,6 +255,7 @@ impl MediaView {
             spoilers: false,
             va_language: VaLanguage::Japanese,
             editor: EntryEditorState::new(cx),
+            tab_transition: None,
             bar,
             focus: cx.focus_handle(),
         };
@@ -278,7 +296,30 @@ impl MediaView {
         {
             self.social.update(cx, |social, cx| social.show(id, cx));
         }
+        self.tab_transition = match cx.reduce_motion() {
+            true => None,
+            false => Some(Entrance::start()),
+        };
         cx.notify();
+    }
+
+    /// How far the tab transition is from resting, from 1 at the swap to 0
+    /// once it lands. Asks for another frame while it runs and retires the
+    /// finished entrance so the content returns to an unfiltered layer.
+    fn tab_hidden(&mut self, window: &mut Window, cx: &App) -> f32 {
+        if cx.reduce_motion() {
+            self.tab_transition = None;
+            return 0.;
+        }
+        let Some(entrance) = self.tab_transition else {
+            return 0.;
+        };
+        if entrance.running() {
+            window.request_animation_frame();
+            return entrance.hidden();
+        }
+        self.tab_transition = None;
+        0.
     }
 
     /// Flips the spoiler toggle, which reshapes the Overview's tags row.
@@ -314,6 +355,7 @@ impl MediaView {
         // A new page opens on Overview; the spoiler choice stays with the
         // reader across pages, and an open entry editor closes with the page.
         self.tab = MediaTab::Overview;
+        self.tab_transition = None;
         self.editor.dismiss();
         match id.trim().parse::<u32>() {
             Ok(raw) => {
@@ -414,55 +456,18 @@ impl MediaView {
 
     // ------------------------------------------------------------- page
 
-    /// The page for a loaded media: the hero, the tab bar and the open tab's
-    /// content, all in one scrolling column. The tab bar rides in the flow
-    /// (no sticky layer), so the hero always leads and the content swaps
-    /// under it.
-    fn page(&self, media: &Media, content_w: Pixels, cx: &Context<Self>) -> AnyElement {
-        let theme = *cx.theme();
-        let me: WeakEntity<Self> = cx.weak_entity();
-        let tab_bar = TabBar::segmented(
-            "media-tabs",
-            MediaTab::ALL.map(|tab| (tab, tab.label())),
-            self.tab,
-            move |tab, _, cx| {
-                let Some(view) = me.upgrade() else {
-                    return;
-                };
-                view.update(cx, |view, cx| view.set_tab(*tab, cx));
-            },
-        );
-
-        div()
-            .flex()
-            .flex_1()
-            .min_h_0()
-            .w_full()
-            .child(
-                Scroller::new("media-scroll", &self.bar)
-                    .hold()
-                    .fade_scrolled(theme.metrics.inset)
-                    .fade_remaining(theme.metrics.inset)
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .w(content_w)
-                            .min_w_0()
-                            .pb(theme.metrics.pad * 4.)
-                            .gap(theme.metrics.pad * 2.)
-                            .child(self.hero(media, content_w, cx))
-                            .child(
-                                div()
-                                    .flex()
-                                    .px(theme.metrics.pad * 2.)
-                                    .flex_none()
-                                    .child(tab_bar),
-                            )
-                            .child(self.tab_content(media, content_w, cx)),
-                    ),
-            )
-            .into_any_element()
+    /// The page for a loaded media: the bento dashboard (or the compact
+    /// context header and tab content on the other tabs) inside the page's
+    /// own scroller. The bento overview switches from its two-column rail
+    /// layout to a stacked card flow when the content column is narrow.
+    fn page(
+        &self,
+        media: &Media,
+        content_w: Pixels,
+        hidden: f32,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        self.bento_page(media, content_w, hidden, cx)
     }
 
     /// The open tab's content, as the page flow's last child.
@@ -518,43 +523,229 @@ impl MediaView {
             .into_any_element()
     }
 
-    /// The hero: the rounded banner over a row that aligns to the content
-    /// inset — the cover at its left and the title column (title, genre
-    /// pills, meta line, countdown, scores, actions, entry panel) at its
-    /// right. Nothing overlaps; the Romaji/Native/synonym titles live in the
-    /// Overview tab's Titles block.
-    fn hero(&self, media: &Media, content_w: Pixels, cx: &Context<Self>) -> AnyElement {
+    /// The bento dashboard page: the tab bar at the top, then either the
+    /// Overview bento grid or a compact context header over the other tabs'
+    /// sections. The same scroller owns both layouts.
+    fn bento_page(
+        &self,
+        media: &Media,
+        content_w: Pixels,
+        hidden: f32,
+        cx: &Context<Self>,
+    ) -> AnyElement {
         let theme = *cx.theme();
         let pad = theme.metrics.pad;
-        let banner_w = content_w;
-        let banner_h = theme.metrics.banner_height;
-        let tint = banner_fallback(media, &theme);
-        let touch = ui::compact_app(cx);
-        let banner_h = match touch {
-            true => banner_h.min(px(150.)),
-            false => banner_h,
+        let me: WeakEntity<Self> = cx.weak_entity();
+        let tab_bar = TabBar::segmented(
+            "media-tabs",
+            MediaTab::ALL.map(|tab| (tab, tab.label())),
+            self.tab,
+            move |tab, _, cx| {
+                let Some(view) = me.upgrade() else {
+                    return;
+                };
+                view.update(cx, |view, cx| view.set_tab(*tab, cx));
+            },
+        )
+        .max_w(relative(1.));
+        let content: AnyElement = match self.tab {
+            MediaTab::Overview => self.bento_overview(media, content_w, cx),
+            _ => div()
+                .flex()
+                .flex_col()
+                .w_full()
+                .min_w_0()
+                .gap(pad * 2.)
+                .child(
+                    div()
+                        .px(pad * 2.)
+                        .w_full()
+                        .child(self.bento_compact_header(media, cx)),
+                )
+                .child(self.tab_content(media, content_w, cx))
+                .into_any_element(),
+        };
+        let body = div()
+            .flex()
+            .flex_col()
+            .w_full()
+            .min_w_0()
+            .gap(pad * 2.)
+            .child(content);
+        let body: AnyElement = match hidden > 0.001 {
+            true => body
+                .relative()
+                .top(pad * 2. * hidden)
+                .entering(hidden)
+                .into_any_element(),
+            false => body.into_any_element(),
+        };
+        div()
+            .flex()
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .child(
+                Scroller::new("media-scroll", &self.bar)
+                    .hold()
+                    .fade_scrolled(theme.metrics.inset)
+                    .fade_remaining(theme.metrics.inset)
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .w(content_w)
+                            .min_w_0()
+                            .pb(pad * 4.)
+                            .gap(pad * 2.)
+                            .child(
+                                div()
+                                    .flex()
+                                    .px(pad * 2.)
+                                    .w_full()
+                                    .flex_none()
+                                    .child(tab_bar),
+                            )
+                            .child(body),
+                    ),
+            )
+            .into_any_element()
+    }
+
+    /// The Overview tab's bento grid: title and scores over a tall cover,
+    /// synopsis and details across the middle, progress and a characters
+    /// preview along the bottom, and titles and links in the right rail,
+    /// with the tags section underneath.
+    fn bento_overview(&self, media: &Media, content_w: Pixels, cx: &Context<Self>) -> AnyElement {
+        let theme = *cx.theme();
+        let pad = theme.metrics.pad;
+        let gap = pad * 2.;
+        let inner_w = (content_w - pad * 4.).max(px(1.));
+
+        let grid: AnyElement = if content_w >= BENTO_WIDE_WIDTH {
+            let rail_w = (inner_w * BENTO_RIGHT_SHARE)
+                .min(px(350.))
+                .max(px(220.))
+                .min(inner_w);
+            let main_w = (inner_w - gap - rail_w).max(px(1.));
+            let synopsis_w = (main_w * 0.6).max(px(200.)).min(main_w);
+            let details_w = (main_w - synopsis_w - gap).max(px(180.));
+            let cover_h = rail_w * POSTER_RATIO;
+
+            let left_column = div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w_0()
+                .gap(gap)
+                .child(self.bento_synopsis_card(media, synopsis_w, cx))
+                .child(self.bento_tags_card(media, synopsis_w, cx));
+            let right_column = div()
+                .flex()
+                .flex_col()
+                .w(details_w)
+                .flex_none()
+                .min_w_0()
+                .gap(gap)
+                .child(self.bento_details_card(media, details_w, cx))
+                .child(self.bento_external_links_card(media, details_w, cx));
+            let row2 = div()
+                .flex()
+                .items_start()
+                .w_full()
+                .min_w_0()
+                .gap(gap)
+                .child(left_column)
+                .child(right_column);
+            let main = div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w_0()
+                .gap(gap)
+                .child(self.bento_title_card(media, main_w, cx))
+                .child(row2);
+            let rail = div()
+                .flex()
+                .flex_col()
+                .w(rail_w)
+                .flex_none()
+                .min_h_0()
+                .gap(gap)
+                .child(self.bento_cover_card(media, rail_w, cover_h, cx))
+                .child(self.bento_titles_card(media, rail_w, cx));
+            div()
+                .flex()
+                .items_start()
+                .w_full()
+                .min_w_0()
+                .gap(gap)
+                .child(rail)
+                .child(main)
+                .into_any_element()
+        } else {
+            let cover_w = (theme.metrics.poster * 2.).min(inner_w);
+            let cover_h = cover_w * POSTER_RATIO;
+            div()
+                .flex()
+                .flex_col()
+                .w_full()
+                .min_w_0()
+                .gap(gap)
+                .child(self.bento_title_card(media, inner_w, cx))
+                .child(
+                    div()
+                        .flex()
+                        .w_full()
+                        .justify_center()
+                        .child(self.bento_cover_card(media, cover_w, cover_h, cx)),
+                )
+                .child(self.bento_synopsis_card(media, inner_w, cx))
+                .child(self.bento_tags_card(media, inner_w, cx))
+                .child(self.bento_details_card(media, inner_w, cx))
+                .child(self.bento_external_links_card(media, inner_w, cx))
+                .child(self.bento_titles_card(media, inner_w, cx))
+                .into_any_element()
         };
 
-        let banner = match banner_url(media) {
-            Some(url) => Artwork::new(Some(url))
-                .id("media-banner")
-                .size(banner_w)
-                .wide(banner_h)
-                .corner_radius(theme.radius)
-                .glyph(false)
-                .bg(tint)
-                .into_any_element(),
-            None => div()
-                .w(banner_w)
-                .h(banner_h)
-                .rounded(theme.radius)
-                .bg(tint)
-                .into_any_element(),
-        };
+        div()
+            .flex()
+            .flex_col()
+            .w_full()
+            .min_w_0()
+            .gap(gap)
+            .child(div().px(pad * 2.).w_full().child(grid))
+            .into_any_element()
+    }
 
+    /// The bento title card: eyebrow, title, genre pills, meta line and
+    /// countdown, with the primary list action and browser/trailer buttons.
+    fn bento_title_card(&self, media: &Media, width: Pixels, cx: &Context<Self>) -> AnyElement {
+        let theme = *cx.theme();
+        let pad = theme.metrics.pad;
+        let inset = theme.metrics.inset;
         let title = media.display_title().unwrap_or("Unknown").to_owned();
-        // The genre pills ride under the title, built by the one chip
-        // builder the Overview's tags row shares, wrapped, never truncated.
+        let mut eyebrow_parts: Vec<String> = vec![format_label(media.format).to_string()];
+        eyebrow_parts.push(status_label(media.status).to_string());
+        if media.season.is_some() || media.season_year.is_some() {
+            let season = media
+                .season
+                .map(|season| season_label(season).to_string())
+                .unwrap_or_default();
+            let year = media
+                .season_year
+                .map(|year| year.to_string())
+                .unwrap_or_default();
+            let line = [season, year]
+                .into_iter()
+                .filter(|part| !part.is_empty())
+                .collect::<Vec<_>>()
+                .join(" ");
+            if !line.is_empty() {
+                eyebrow_parts.push(line);
+            }
+        }
+        let eyebrow = eyebrow_parts.join(" · ").to_uppercase();
         let genres = (!media.genres.is_empty()).then(|| {
             div().flex().flex_wrap().min_w_0().gap(pad / 2.).children(
                 media
@@ -563,153 +754,519 @@ impl MediaView {
                     .map(|genre| chip(genre.clone(), None, cx)),
             )
         });
-
-        let meta = meta_line(media, cx);
         let countdown = media
             .next_airing
             .as_ref()
             .map(countdown_label)
             .map(SharedString::from);
-        let entry_panel = self.entry_panel(media, cx);
-
         div()
             .flex()
             .flex_col()
-            .w_full()
+            .flex_none()
+            .w(width)
             .min_w_0()
-            .child(banner)
+            .gap(pad)
+            .p(inset)
+            .rounded(theme.radius)
+            .bg(bento_surface(&theme))
+            .border_1()
+            .border_color(theme.border)
+            .child(
+                div()
+                    .text_size(theme.text(Text::Tiny))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(theme.primary)
+                    .child(eyebrow),
+            )
+            .child(
+                Label::new(title)
+                    .heading("media-title", 1)
+                    .text_size(theme.text(Text::Title))
+                    .min_w_0(),
+            )
+            .children(genres)
+            .child(meta_line(media, cx))
+            .children(countdown.map(|countdown| {
+                div()
+                    .text_size(theme.text(Text::Small))
+                    .font_features(tabular())
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(theme.status_info)
+                    .child(countdown)
+            }))
             .child(
                 div()
                     .flex()
-                    .when_else(touch, |row| row.flex_col(), |row| row.flex_row())
-                    .when_else(
-                        touch,
-                        |row| row.items_start().px(pad),
-                        |row| row.items_start().px(pad * 2.),
-                    )
-                    .w_full()
-                    .pt(pad)
-                    .min_w_0()
-                    .gap(pad * 2.)
+                    .flex_wrap()
+                    .items_center()
+                    .gap(pad)
+                    .child(self.bento_primary_action(media, cx))
                     .child(
-                        Artwork::new(cover_url(media))
-                            .id("media-cover")
-                            .poster()
-                            .corner_radius(theme.radius)
-                            .fallback(icons::path(match self.kind {
-                                MediaKind::Anime => "icons/tv.svg",
-                                MediaKind::Manga => "icons/library-big.svg",
-                            }))
-                            .flex_none(),
+                        Button::new("media-open-browser")
+                            .secondary()
+                            .icon(icons::path("icons/external-link.svg"))
+                            .label("Open in Browser")
+                            .disabled(media.site_url.is_empty())
+                            .on_click({
+                                let url = SharedString::from(media.site_url.clone());
+                                move |_, _, cx| cx.open_url(&url)
+                            }),
                     )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .flex_1()
-                            .when(touch, |col| col.w_full())
-                            .items_start()
-                            .min_w_0()
-                            .gap(pad)
-                            .child(
-                                Label::new(title)
-                                    .heading("media-title", 1)
-                                    .text_size(theme.text(Text::Large))
-                                    .min_w_0(),
-                            )
-                            .children(genres)
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_col()
-                                    .min_w_0()
-                                    .gap(pad / 2.)
-                                    .child(
-                                        div()
-                                            .flex()
-                                            .flex_wrap()
-                                            .items_center()
-                                            .min_w_0()
-                                            .gap(pad / 2.)
-                                            .child(meta)
-                                            .when(media.is_adult, |row| {
-                                                row.child(Badge::text("18+"))
-                                            }),
-                                    )
-                                    .children(countdown.map(|countdown| {
-                                        div()
-                                            .text_size(theme.text(Text::Small))
-                                            .font_features(tabular())
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(theme.status_info)
-                                            .child(countdown)
-                                    })),
-                            )
-                            .child(self.scores(media, cx))
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_wrap()
-                                    .items_center()
-                                    .gap(pad)
-                                    .child(
-                                        Button::new("media-open-browser")
-                                            .secondary()
-                                            .icon(icons::path("icons/external-link.svg"))
-                                            .label("Open in Browser")
-                                            .disabled(media.site_url.is_empty())
-                                            .on_click({
-                                                let url =
-                                                    SharedString::from(media.site_url.clone());
-                                                move |_, _, cx| cx.open_url(&url)
-                                            }),
-                                    )
-                                    .children(self.trailer_button(media)),
-                            )
-                            .child(entry_panel),
-                    ),
+                    .children(self.trailer_button(media)),
             )
             .into_any_element()
     }
 
-    /// The average and mean score, as two small accent panels.
-    fn scores(&self, media: &Media, cx: &Context<Self>) -> AnyElement {
+    /// The title card's primary action: Add to List while the media is not
+    /// on the list, otherwise a status-and-progress button that opens the
+    /// entry editor.
+    fn bento_primary_action(&self, media: &Media, cx: &Context<Self>) -> AnyElement {
+        let library = Library::for_kind(cx, state_kind(self.kind));
+        let entry = library.read(cx).entry(media.id).cloned();
+        match entry {
+            Some(entry) => {
+                let status = entry_status(entry.status).unwrap_or(Status::Planning);
+                let total = total_length(Some(media), &entry, self.kind).filter(|total| *total > 0);
+                let label = match total {
+                    Some(total) => format!("{} · {} / {}", status.name(), entry.progress, total),
+                    None => format!("{} · {}", status.name(), entry.progress),
+                };
+                Button::new("media-edit-entry")
+                    .primary()
+                    .label(SharedString::from(label))
+                    .on_click(cx.listener(|this, _, window, cx| this.edit_entry(window, cx)))
+                    .into_any_element()
+            }
+            None => {
+                let ready = matches!(library.read(cx).state(), LibraryState::Ready);
+                Button::new("media-add-to-list")
+                    .primary()
+                    .label("Add to List")
+                    .disabled(!ready)
+                    .on_click(cx.listener(|this, _, window, cx| this.edit_entry(window, cx)))
+                    .into_any_element()
+            }
+        }
+    }
+
+    /// The tall cover card: plain artwork at the poster's aspect ratio.
+    fn bento_cover_card(
+        &self,
+        media: &Media,
+        width: Pixels,
+        height: Pixels,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let theme = *cx.theme();
+        div()
+            .relative()
+            .flex_none()
+            .w(width)
+            .h(height)
+            .min_w_0()
+            .rounded(theme.radius)
+            .overflow_hidden()
+            .border_1()
+            .border_color(theme.border)
+            .child(
+                Artwork::new(cover_url(media))
+                    .id("media-cover")
+                    .size(width)
+                    .wide(height)
+                    .corner_radius(theme.radius)
+                    .fallback(icons::path(match self.kind {
+                        MediaKind::Anime => "icons/tv.svg",
+                        MediaKind::Manga => "icons/library-big.svg",
+                    })),
+            )
+            .into_any_element()
+    }
+    /// The synopsis card: the description rendered natively in the card.
+    fn bento_synopsis_card(&self, media: &Media, width: Pixels, cx: &Context<Self>) -> AnyElement {
         let theme = *cx.theme();
         let pad = theme.metrics.pad;
-        let panel = |value: Option<u8>, label: &'static str| {
-            div()
+        let inset = theme.metrics.inset;
+        let body = match media
+            .description
+            .as_deref()
+            .filter(|source| !source.trim().is_empty())
+        {
+            Some(source) => div()
                 .flex()
                 .flex_col()
-                .flex_none()
-                .items_center()
-                .px(pad)
-                .py(pad / 2.)
-                .rounded(theme.radius)
-                .bg(ui::motion::mix(theme.secondary, theme.primary, 0.18))
+                .min_w_0()
                 .child(
-                    div()
-                        .text_size(theme.text(Text::Heading))
-                        .font_features(tabular())
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(match value {
-                            Some(value) => SharedString::from(format!("{value}%")),
-                            None => SharedString::from("—"),
-                        }),
+                    Markdown::new(format!("media-description-{}", media.id.get()), source)
+                        .muted()
+                        .size(Text::Small),
                 )
-                .child(
-                    div()
-                        .text_size(theme.text(Text::Tiny))
-                        .text_color(theme.muted_foreground)
-                        .child(label),
-                )
+                .into_any_element(),
+            None => quiet("No description.", cx),
         };
         div()
             .flex()
+            .flex_col()
             .flex_none()
-            .items_center()
+            .w(width)
+            .min_w_0()
             .gap(pad)
-            .child(panel(media.average_score, "Average score"))
-            .child(panel(media.mean_score, "Mean score"))
+            .p(inset)
+            .rounded(theme.radius)
+            .bg(bento_surface(&theme))
+            .border_1()
+            .border_color(theme.border)
+            .child(
+                Label::new("Description")
+                    .eyebrow()
+                    .font_weight(FontWeight::MEDIUM),
+            )
+            .child(body)
+            .into_any_element()
+    }
+
+    /// The details card: the page's label/value metadata as compact rows.
+    fn bento_details_card(&self, media: &Media, width: Pixels, cx: &Context<Self>) -> AnyElement {
+        let theme = *cx.theme();
+        let pad = theme.metrics.pad;
+        let inset = theme.metrics.inset;
+        let (scores, rest): (Vec<_>, Vec<_>) = metadata_items(media)
+            .into_iter()
+            .partition(|(label, _)| matches!(*label, "Average Score" | "Mean Score"));
+        let rows = scores
+            .into_iter()
+            .chain(rest)
+            .map(|(label, value)| {
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .min_w_0()
+                    .gap(pad)
+                    .child(
+                        div()
+                            .flex_none()
+                            .text_size(theme.text(Text::Tiny))
+                            .text_color(theme.muted_foreground)
+                            .child(label),
+                    )
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .text_size(theme.text(Text::Tiny))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(theme.foreground)
+                            .child(value),
+                    )
+                    .into_any_element()
+            })
+            .collect::<Vec<AnyElement>>();
+        div()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .w(width)
+            .min_w_0()
+            .gap(pad / 2.)
+            .p(inset)
+            .rounded(theme.radius)
+            .bg(bento_surface(&theme))
+            .border_1()
+            .border_color(theme.border)
+            .child(
+                Label::new("Details")
+                    .eyebrow()
+                    .font_weight(FontWeight::MEDIUM),
+            )
+            .children(rows)
+            .into_any_element()
+    }
+
+    /// The titles card in the bento rail: alternate titles and synonyms.
+    fn bento_titles_card(&self, media: &Media, width: Pixels, cx: &Context<Self>) -> AnyElement {
+        let theme = *cx.theme();
+        let pad = theme.metrics.pad;
+        let inset = theme.metrics.inset;
+        let mut card = div()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .w(width)
+            .min_w_0()
+            .gap(pad)
+            .p(inset)
+            .rounded(theme.radius)
+            .bg(bento_surface(&theme))
+            .border_1()
+            .border_color(theme.border)
+            .child(
+                Label::new("Titles")
+                    .eyebrow()
+                    .font_weight(FontWeight::MEDIUM),
+            );
+        let mut shown_title = false;
+        for (label, value) in [
+            ("Romaji", media.title.romaji.as_deref()),
+            ("English", media.title.english.as_deref()),
+            ("Native", media.title.native.as_deref()),
+        ] {
+            let Some(value) = value.filter(|value| !value.is_empty()) else {
+                continue;
+            };
+            shown_title = true;
+            card = card.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .min_w_0()
+                    .gap(pad / 4.)
+                    .child(
+                        div()
+                            .text_size(theme.text(Text::Tiny))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(theme.muted_foreground)
+                            .child(label),
+                    )
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .text_size(theme.text(Text::Small))
+                            .text_color(theme.foreground)
+                            .child(value.to_owned()),
+                    ),
+            );
+        }
+        let synonyms: Vec<SharedString> = media
+            .synonyms
+            .iter()
+            .filter(|synonym| !synonym.is_empty())
+            .cloned()
+            .map(SharedString::from)
+            .collect();
+        if !synonyms.is_empty() {
+            shown_title = true;
+            card =
+                card.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .min_w_0()
+                        .gap(pad / 4.)
+                        .child(
+                            div()
+                                .text_size(theme.text(Text::Tiny))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(theme.muted_foreground)
+                                .child("Synonyms"),
+                        )
+                        .child(
+                            div().flex().flex_wrap().gap(pad / 2.).children(
+                                synonyms.into_iter().map(|synonym| chip(synonym, None, cx)),
+                            ),
+                        ),
+                );
+        }
+        if !shown_title {
+            card = card.child(quiet("No alternate titles.", cx));
+        }
+        card.into_any_element()
+    }
+
+    /// The external links card: one clickable row per link, opening in the
+    /// browser. Kept separate from the Titles and Tags cards.
+    fn bento_external_links_card(
+        &self,
+        media: &Media,
+        width: Pixels,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let theme = *cx.theme();
+        let pad = theme.metrics.pad;
+        let inset = theme.metrics.inset;
+        let links: Vec<AnyElement> = media
+            .external_links
+            .iter()
+            .enumerate()
+            .filter_map(|(index, link)| {
+                let url = SharedString::from(link.url.clone()?);
+                Some(
+                    div()
+                        .id(("media-link", index))
+                        .role(Role::Button)
+                        .aria_label(link.site.clone())
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .min_w_0()
+                        .gap(pad)
+                        .rounded(theme.radius)
+                        .px(pad)
+                        .py(pad / 2.)
+                        .cursor_pointer()
+                        .hover(move |style| style.bg(theme.muted))
+                        .on_click(move |_, _, cx| cx.open_url(&url))
+                        .child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .text_size(theme.text(Text::Small))
+                                .text_color(theme.foreground)
+                                .child(link.site.clone()),
+                        )
+                        .child(
+                            svg()
+                                .path(icons::path("icons/external-link.svg"))
+                                .size(theme.text(Text::Small))
+                                .flex_none()
+                                .text_color(theme.muted_foreground),
+                        )
+                        .into_any_element(),
+                )
+            })
+            .collect();
+        let mut card = div()
+            .flex()
+            .flex_col()
+            .w(width)
+            .min_w_0()
+            .gap(pad)
+            .p(inset)
+            .rounded(theme.radius)
+            .bg(bento_surface(&theme))
+            .border_1()
+            .border_color(theme.border)
+            .child(
+                Label::new("External Links")
+                    .eyebrow()
+                    .font_weight(FontWeight::MEDIUM),
+            );
+        card = match links.is_empty() {
+            true => card.child(quiet("No external links.", cx)),
+            false => card.child(div().flex().flex_col().gap(pad / 2.).children(links)),
+        };
+        card.into_any_element()
+    }
+
+    /// The tags card: ranked tag pills with spoilers behind the toggle.
+    fn bento_tags_card(&self, media: &Media, width: Pixels, cx: &Context<Self>) -> AnyElement {
+        let theme = *cx.theme();
+        let pad = theme.metrics.pad;
+        let inset = theme.metrics.inset;
+        let all_tags: Vec<&MediaTag> = media
+            .tags
+            .iter()
+            .filter(|tag| !tag.name.is_empty())
+            .collect();
+        let spoilers = all_tags
+            .iter()
+            .any(|tag| tag.is_media_spoiler || tag.is_general_spoiler);
+        let visible: Vec<&MediaTag> = all_tags
+            .iter()
+            .copied()
+            .filter(|tag| self.spoilers || !(tag.is_media_spoiler || tag.is_general_spoiler))
+            .collect();
+        let me: WeakEntity<Self> = cx.weak_entity();
+        let toggle = Checkbox::new("media-spoiler-toggle", self.spoilers)
+            .label("Show spoiler tags")
+            .on_click(move |_, _, cx| {
+                let Some(view) = me.upgrade() else {
+                    return;
+                };
+                view.update(cx, |view, cx| view.toggle_spoilers(cx));
+            });
+        let body: AnyElement = if all_tags.is_empty() {
+            quiet("No tags are listed for this title.", cx)
+        } else if visible.is_empty() {
+            div()
+                .text_size(theme.text(Text::Small))
+                .text_color(theme.muted_foreground)
+                .child("Spoiler tags are hidden.")
+                .into_any_element()
+        } else {
+            div()
+                .flex()
+                .flex_wrap()
+                .gap(pad / 2.)
+                .children(
+                    visible
+                        .into_iter()
+                        .map(|tag| chip(tag_text(tag), tag_tint(tag, &theme), cx)),
+                )
+                .into_any_element()
+        };
+        div()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .w(width)
+            .min_w_0()
+            .gap(pad)
+            .p(inset)
+            .rounded(theme.radius)
+            .bg(bento_surface(&theme))
+            .border_1()
+            .border_color(theme.border)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .min_w_0()
+                    .gap(pad * 2.)
+                    .child(Label::new("Tags").eyebrow().font_weight(FontWeight::MEDIUM))
+                    .when(spoilers, |row| row.child(div().flex_none().child(toggle))),
+            )
+            .child(body)
+            .into_any_element()
+    }
+
+    /// The compact title header shown above the non-Overview tabs in the
+    /// bento layout, so switching tabs keeps the work's cover and title.
+    fn bento_compact_header(&self, media: &Media, cx: &Context<Self>) -> AnyElement {
+        let theme = *cx.theme();
+        let pad = theme.metrics.pad;
+        let thumb_w = theme.metrics.control * 2.;
+        let thumb_h = thumb_w * POSTER_RATIO;
+        let title = media.display_title().unwrap_or("Unknown").to_owned();
+        div()
+            .flex()
+            .items_center()
+            .gap(theme.metrics.inset)
+            .w_full()
+            .min_w_0()
+            .p(pad * 2.)
+            .rounded(theme.radius)
+            .bg(bento_surface(&theme))
+            .border_1()
+            .border_color(theme.border)
+            .child(
+                Artwork::new(cover_url(media))
+                    .id("media-cover")
+                    .size(thumb_w)
+                    .wide(thumb_h)
+                    .corner_radius(theme.radius)
+                    .fallback(icons::path(match self.kind {
+                        MediaKind::Anime => "icons/tv.svg",
+                        MediaKind::Manga => "icons/library-big.svg",
+                    }))
+                    .flex_none(),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_w_0()
+                    .gap(pad / 2.)
+                    .child(
+                        Label::new(title)
+                            .heading("media-title", 1)
+                            .text_size(theme.text(Text::Large))
+                            .min_w_0(),
+                    )
+                    .child(meta_line(media, cx)),
+            )
             .into_any_element()
     }
 
@@ -725,153 +1282,6 @@ impl MediaView {
                 .on_click(move |_, _, cx| cx.open_url(&url))
                 .into_any_element(),
         )
-    }
-
-    /// The viewer's own entry panel: what their list says about this media,
-    /// a quick one-more step, the entry editor, and the way back to the list
-    /// page. Without an entry the panel offers "Add to List", which opens the
-    /// shared editor over a new `Planning` draft.
-    fn entry_panel(&self, media: &Media, cx: &Context<Self>) -> AnyElement {
-        let theme = *cx.theme();
-        let pad = theme.metrics.pad;
-        let library = Library::for_kind(cx, state_kind(self.kind));
-        let Some(entry) = library.read(cx).entry(media.id).cloned() else {
-            let ready = matches!(library.read(cx).state(), LibraryState::Ready);
-            return div()
-                .flex()
-                .flex_wrap()
-                .items_center()
-                .self_start()
-                .min_w_0()
-                .gap(pad)
-                .child(
-                    div()
-                        .text_size(theme.text(Text::Small))
-                        .text_color(theme.muted_foreground)
-                        .child("Not on your list."),
-                )
-                .child(
-                    Button::new("media-add-to-list")
-                        .primary()
-                        .label("Add to List")
-                        .disabled(!ready)
-                        .on_click(cx.listener(|this, _, window, cx| this.edit_entry(window, cx))),
-                )
-                .into_any_element();
-        };
-
-        let status = entry_status(entry.status).unwrap_or(Status::Planning);
-        let total = total_length(Some(media), &entry, self.kind);
-        let known = total.filter(|total| *total > 0);
-        let complete = known.is_some_and(|total| entry.progress >= total);
-        let progress: SharedString = match known {
-            Some(total) => format!("{} / {}", entry.progress, total).into(),
-            None => entry.progress.to_string().into(),
-        };
-        let score: SharedString = match entry.score {
-            Some(score) if score.0 > 0. => format!("Score {:.0}", score.0).into(),
-            _ => "Score —".into(),
-        };
-
-        let step: media_card::Step = {
-            let library = library.clone();
-            let media_id = media.id;
-            let kind = self.kind;
-            Rc::new(move |_, _, cx| {
-                // The step must not fall through to whatever sits under it —
-                // the same rule the card's `+` follows.
-                cx.stop_propagation();
-                library.update(cx, |library, cx| {
-                    let Some(entry) = library.entry(media_id) else {
-                        return;
-                    };
-                    let progress = entry.progress;
-                    let score = entry.score;
-                    let total = total_length(None, entry, kind).filter(|total| *total > 0);
-                    let next = match total {
-                        Some(total) => (progress + 1).min(total),
-                        None => progress + 1,
-                    };
-                    if next == progress {
-                        return;
-                    }
-                    library.save_entry(
-                        media_id,
-                        EntryEdit {
-                            progress: Some(next),
-                            score,
-                            ..EntryEdit::default()
-                        },
-                        cx,
-                    );
-                });
-            })
-        };
-
-        div()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .self_start()
-            .max_w_full()
-            .min_w_0()
-            .gap(pad)
-            .rounded(theme.radius)
-            .border_1()
-            .border_color(theme.border)
-            .px(pad)
-            .py(pad / 2.)
-            .child(StatusChip::new(status).small())
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .min_w_0()
-                    .gap(pad / 2.)
-                    .child(
-                        div()
-                            .text_size(theme.text(Text::Small))
-                            .font_features(tabular())
-                            .child(progress),
-                    )
-                    .when_some(
-                        media_card::step_control(
-                            ("media-entry-step", media.id.get()),
-                            &theme,
-                            complete,
-                            Some(step),
-                        ),
-                        |row, step| row.child(step),
-                    ),
-            )
-            .child(div().text_size(theme.text(Text::Small)).child(score))
-            .when(library.read(cx).saving(media.id), |row| {
-                row.child(
-                    div()
-                        .text_size(theme.text(Text::Tiny))
-                        .text_color(theme.muted_foreground)
-                        .child("Saving…"),
-                )
-            })
-            .child(
-                Button::new("media-edit-entry")
-                    .secondary()
-                    .small()
-                    .label("Edit Entry")
-                    .on_click(cx.listener(|this, _, window, cx| this.edit_entry(window, cx))),
-            )
-            .child(
-                Button::new("media-entry-library")
-                    .secondary()
-                    .small()
-                    .label("Open in Library")
-                    .on_click({
-                        let tab = library_tab_of(entry.status);
-                        let kind = self.kind;
-                        move |_, _, cx| navigate(Destination::Library(kind, tab), cx)
-                    }),
-            )
-            .into_any_element()
     }
 
     /// The tags pills: the one chip style the hero's genre row shares, the
@@ -1446,15 +1856,24 @@ fn wrap(children: Vec<AnyElement>, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
+/// The bento cards' surface: a subtle lift off the page background using
+/// the theme's muted surface, so it follows every theme and tint.
+fn bento_surface(theme: &Theme) -> gpui::Hsla {
+    ui::motion::mix(theme.background, theme.muted, 0.45)
+}
+
 /// One pill, the single style the page's chips share: genres, tags and
 /// synonyms all render through this. `tint` mixes into the ground for a
 /// mark (an adult tag), `None` keeps the plain muted pill.
 fn chip(text: impl Into<SharedString>, tint: Option<gpui::Hsla>, cx: &App) -> AnyElement {
     let theme = *cx.theme();
+    let text = text.into();
     div()
         .flex()
         .flex_none()
         .items_center()
+        .min_w_0()
+        .max_w_full()
         .h(theme.metrics.control_small)
         .px(theme.metrics.pad / 2.)
         .rounded(theme.radius)
@@ -1463,7 +1882,7 @@ fn chip(text: impl Into<SharedString>, tint: Option<gpui::Hsla>, cx: &App) -> An
             .unwrap_or(theme.muted))
         .text_size(theme.text(Text::Tiny))
         .text_color(theme.muted_foreground)
-        .child(text.into())
+        .child(div().min_w_0().max_w_full().truncate().child(text))
         .into_any_element()
 }
 
@@ -1755,10 +2174,9 @@ fn titles_section(media: &Media, cx: &App) -> Option<AnyElement> {
     Some(section("Titles", column, cx))
 }
 
-/// The details grid: label/value pairs, two columns wide.
-fn metadata_section(media: &Media, cx: &App) -> Option<AnyElement> {
-    let theme = *cx.theme();
-    let pad = theme.metrics.pad;
+/// The label/value metadata rows shared by the classic Details section and
+/// the bento Details card.
+fn metadata_items(media: &Media) -> Vec<(&'static str, SharedString)> {
     let mut items: Vec<(&'static str, SharedString)> = Vec::new();
 
     items.push(("Format", format_label(media.format)));
@@ -1829,6 +2247,14 @@ fn metadata_section(media: &Media, cx: &App) -> Option<AnyElement> {
             format!("{} favourites", thousands(favourites)).into(),
         ));
     }
+    items
+}
+
+/// The details grid: label/value pairs, two columns wide.
+fn metadata_section(media: &Media, cx: &App) -> Option<AnyElement> {
+    let theme = *cx.theme();
+    let pad = theme.metrics.pad;
+    let items = metadata_items(media);
 
     let grid = div()
         .grid()
@@ -2341,6 +2767,10 @@ impl Render for MediaView {
         let theme = *cx.theme();
         let sides = Chrome::sides(theme.metrics.pad, window, cx);
         let content_w = content_width(window, cx);
+        let available =
+            (Chrome::page(window, cx) - theme.metrics.pad * 2.).max(theme.metrics.poster * 2.);
+        let extra = ((available - content_w) / 2.).max(Pixels::ZERO);
+        let hidden = self.tab_hidden(window, cx);
 
         let state = self.details.read(cx).state().cloned();
         let media = self.parsed.and_then(|id| self.details.read(cx).media(id));
@@ -2349,7 +2779,7 @@ impl Render for MediaView {
             self.invalid_page(&raw, cx)
         } else if let (Some(_), Some(DetailsState::Ready)) = (self.parsed, state.as_ref()) {
             match media {
-                Some(media) => self.page(&media, content_w, cx),
+                Some(media) => self.page(&media, content_w, hidden, cx),
                 None => self.failure_page("The page was not ready.", cx),
             }
         } else if let Some(DetailsState::Failed(reason)) = state.as_ref() {
@@ -2375,8 +2805,8 @@ impl Render for MediaView {
             .min_w_0()
             .text_color(theme.foreground)
             .track_focus(&self.focus)
-            .pl(sides.left)
-            .pr(sides.right)
+            .pl(sides.left + extra)
+            .pr(sides.right + extra)
             .pt(theme.metrics.pad * 1.5)
             .pb(theme.metrics.pad * 3.)
             .child(body)
@@ -2414,35 +2844,6 @@ fn cover_url(media: &Media) -> Option<SharedString> {
         .or(cover.large.as_deref())
         .or(cover.medium.as_deref())
         .map(SharedString::from)
-}
-
-/// The banner address of a media, when it carries one.
-fn banner_url(media: &Media) -> Option<SharedString> {
-    media
-        .banner_image
-        .as_deref()
-        .filter(|url| !url.is_empty())
-        .map(SharedString::from)
-}
-
-/// The ground a banner stands on while its picture is away (or without one):
-/// the cover's own colour, mixed into the theme's muted surface.
-fn banner_fallback(media: &Media, theme: &Theme) -> gpui::Hsla {
-    match media.cover_image.color.as_deref().and_then(hex_color) {
-        Some(color) => ui::motion::mix(theme.muted, color, 0.45),
-        None => theme.muted,
-    }
-}
-
-/// Parses a `#RRGGBB`/`#RRGGBBAA` colour the way the API's `color` fields
-/// spell them. Presentation-side, so it lives with the screen.
-fn hex_color(value: &str) -> Option<gpui::Hsla> {
-    let digits = value.trim().strip_prefix('#')?;
-    match digits.len() {
-        6 => Some(gpui::rgb(u32::from_str_radix(digits, 16).ok()?).into()),
-        8 => Some(gpui::rgba(u32::from_str_radix(digits, 16).ok()?).into()),
-        _ => None,
-    }
 }
 
 /// The one-line metadata under the title: format · length · status · season.
@@ -2639,20 +3040,6 @@ fn entry_status(status: MediaListStatus) -> Option<Status> {
         MediaListStatus::Repeating => Status::Repeating,
         MediaListStatus::Unknown => return None,
     })
-}
-
-/// The library tab an entry's status opens, so "Open in Library" lands on
-/// the list the entry lives in.
-fn library_tab_of(status: MediaListStatus) -> LibraryTab {
-    match status {
-        MediaListStatus::Current => LibraryTab::Current,
-        MediaListStatus::Planning => LibraryTab::Planning,
-        MediaListStatus::Completed => LibraryTab::Completed,
-        MediaListStatus::Paused => LibraryTab::Paused,
-        MediaListStatus::Dropped => LibraryTab::Dropped,
-        MediaListStatus::Repeating => LibraryTab::Repeating,
-        MediaListStatus::Unknown => LibraryTab::Planning,
-    }
 }
 
 /// The length the progress counts against for a kind: the details page's

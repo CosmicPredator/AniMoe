@@ -7,11 +7,13 @@ publish.workspace = true
 
 [dependencies]
 anilist.workspace = true
+anitomy-ng.workspace = true
 anyhow.workspace = true
 async-trait.workspace = true
 futures.workspace = true
 gpui.workspace = true
 open.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 storage.workspace = true
 tokio.workspace = true

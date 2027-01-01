@@ -138,8 +138,9 @@ pub use storage_info::{
 // The playback-tracker vocabulary a view may name: the store, its
 // configuration and the recognition state the indicator reads.
 pub use tracker::{
-    DEFAULT_EPISODE_MINUTES, Sample, THRESHOLD_DEFAULT, THRESHOLD_MAX, THRESHOLD_MIN,
-    THRESHOLD_STEP, Tracker, TrackerConfig, TrackerEvent, Tracking,
+    CandidateSearch, DEFAULT_EPISODE_MINUTES, MPV_SOCKET_DEFAULT_FILE, MpvConfig, Sample,
+    THRESHOLD_DEFAULT, THRESHOLD_MAX, THRESHOLD_MIN, THRESHOLD_STEP, TitleCandidate, Tracker,
+    TrackerConfig, TrackerEvent, Tracking, Unmatched, default_socket_path,
 };
 // The start-page preference a signed-in session opens on, and the store the
 // Settings pane's picker writes it through.
@@ -275,6 +276,7 @@ pub fn init(cx: &mut App, deps: StateDeps) {
         Tracker::new(
             deps.io.clone(),
             deps.db.clone(),
+            deps.api.clone(),
             session.clone(),
             anime.clone(),
             cx,

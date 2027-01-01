@@ -1,0 +1,170 @@
+AniMoe Privacy Policy
+
+Effective date: January 2, 2027
+
+AniMoe is a native desktop client for AniList. This Privacy Policy explains
+what information AniMoe accesses, how it is stored and used, and the choices
+you have. AniMoe is an independent client and is not affiliated with or
+operated by AniList.
+
+
+SUMMARY
+
+- AniMoe does not operate its own servers and does not collect analytics,
+  telemetry, advertising identifiers, or crash reports.
+- AniMoe communicates directly with AniList and AniList's image servers to
+  provide the features you request.
+- Your AniList sign-in token, library cache, settings, and cached images are
+  stored locally on your device.
+- Playback tracking reads the foreground window title and application name
+  locally on your device to identify what you are watching. This information
+  is not uploaded anywhere.
+
+
+INFORMATION ANIMOE ACCESSES
+
+AniList account and library data
+
+When you sign in with AniList, AniMoe uses OAuth to access your AniList
+account. Depending on the features you use, AniMoe may access:
+
+- Your AniList user ID, display name, avatar, profile information, and
+  preferences
+- Your anime and manga lists, including status, progress, scores, notes, and
+  custom lists
+- Your activity feed, notifications, favourites, and statistics
+- Media, character, staff, and user information needed to display pages and
+  search results
+
+This information is requested directly from AniList's public GraphQL API
+using your authorization. AniMoe does not send your AniList data to any
+server other than AniList.
+
+Local storage
+
+AniMoe stores the following data locally on your device:
+
+- OAuth credentials: Your AniList access token is stored using your operating
+  system's credential storage (such as Windows Credential Manager) where
+  available, with an app-private local file fallback on systems where
+  credential storage is unavailable.
+- Application database: A local SQLite database containing cached AniList
+  data, library information, settings, and application state.
+- Image cache: Cached artwork and avatars downloaded from AniList's image
+  servers.
+- Preferences: Appearance, layout, notification, tracking, and other
+  settings.
+- Local logs: Diagnostic logs written on your device. Logs are redacted and
+  are not automatically uploaded.
+
+You can remove locally stored data by signing out, clearing the image cache
+in Settings, or uninstalling AniMoe. Uninstalling removes the app's data
+directory and stored credentials according to your operating system's
+behavior.
+
+
+HOW INFORMATION IS USED
+
+AniMoe uses the information it accesses only to provide the app's features:
+
+- Signing in to your AniList account
+- Displaying your home feed, libraries, profiles, search results, media
+  details, and statistics
+- Updating your AniList list progress, scores, statuses, and entries when you
+  request it
+- Displaying airing schedules and notifications
+- Caching data locally so the app loads quickly
+- Remembering your settings
+
+AniMoe does not use your information for advertising, profiling, or any
+purpose unrelated to the app's features.
+
+
+PLAYBACK TRACKING
+
+If you enable playback tracking, AniMoe reads the title and application name
+of the current foreground window on your device and compares them against
+your anime library and saved title mappings locally. This is used to detect
+the anime and episode you are watching and, when enabled, to update your
+AniList progress automatically once you have watched enough of an episode.
+
+When no library entry or saved mapping matches, AniMoe sends the parsed media
+title to AniList's public search so you can choose the correct anime; your
+choice is stored locally as a title mapping for future sessions. Otherwise,
+window titles and application names are processed locally in memory and are
+not transmitted to AniList or any other server. Only the search query you
+trigger and the resulting progress update you enable are sent to AniList
+through its normal API.
+
+
+NOTIFICATIONS
+
+If you enable notifications, AniMoe periodically requests your AniList
+notifications and displays them inside the app and, if enabled, through your
+operating system's notification service. Notification preferences are stored
+locally.
+
+
+DATA SHARING
+
+AniMoe does not sell, rent, or share your personal information with third
+parties. AniMoe sends data only to:
+
+- AniList, to authenticate you and provide the AniList features you use, in
+  accordance with AniList's own Terms of Service and Privacy Policy
+- AniList image servers, to load artwork and avatars
+- Your operating system, for local storage, credential management,
+  notifications, and opening external links in your browser
+
+When you open an external link, it opens in your default browser and is
+governed by that website's privacy policy.
+
+
+COOKIES AND TRACKING
+
+AniMoe does not use cookies, advertising SDKs, analytics SDKs, or cross-site
+tracking technologies. AniMoe does not track your activity across other apps
+or websites.
+
+
+SECURITY
+
+AniMoe takes reasonable measures to protect locally stored data, including
+using operating system credential storage where available and redacting
+sensitive values from diagnostic logs. However, no method of storage or
+transmission is completely secure, and you use AniMoe at your own risk. Your
+AniList account security is also governed by AniList's own security
+practices.
+
+
+YOUR CHOICES
+
+- You can disable notifications, playback tracking, and other optional
+  features in Settings.
+- You can clear cached images and data through Settings or by uninstalling
+  the app.
+- You can sign out to remove the locally stored AniList token.
+- You can manage or delete your AniList account data through AniList
+  directly.
+
+
+CHILDREN'S PRIVACY
+
+AniMoe is not directed to children under the age of 13 (or the minimum age
+required in your jurisdiction). AniMoe does not knowingly collect personal
+information from children.
+
+
+CHANGES TO THIS POLICY
+
+We may update this Privacy Policy from time to time. Changes will be posted
+with an updated effective date. Continued use of AniMoe after changes are
+posted constitutes acceptance of the updated policy.
+
+
+CONTACT
+
+If you have questions about this Privacy Policy, please contact us through
+the project's issue tracker:
+
+https://github.com/CosmicPredator/AniMoe/issues

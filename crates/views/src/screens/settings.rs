@@ -92,6 +92,8 @@ pub(crate) struct SettingsView {
     tray: Entity<TraySettingStore>,
     /// The notifications store, for the General pane's desktop toggle.
     notifications: Entity<Notifications>,
+    /// The mpv IPC socket path, saved explicitly with the Tracking pane.
+    mpv_socket: Entity<Input>,
     /// The storage numbers, measured when the pane asks.
     storage: StorageLoad,
     /// The pending storage measurement; replacing it cancels the last one.
@@ -174,6 +176,12 @@ impl SettingsView {
         cx.observe(&start_page, |_, _, cx| cx.notify()).detach();
         let tracker = Tracker::global(cx);
         cx.observe(&tracker, |_, _, cx| cx.notify()).detach();
+        let tracker_config = tracker.read(cx).config().clone();
+        let mpv_socket = cx.new(|cx| {
+            let mut input = Input::new("mpv socket path", cx).name("mpv socket path");
+            input.set_text(tracker_config.mpv.socket_path, cx);
+            input
+        });
         let page = match router::trail(cx).read(cx).current() {
             Destination::Settings(page) => page,
             _ => SettingsPage::General,
@@ -194,6 +202,7 @@ impl SettingsView {
             font_scrollbar,
             tray,
             notifications,
+            mpv_socket,
             storage: StorageLoad::Idle,
             storage_task: None,
             confirm: None,
@@ -547,6 +556,30 @@ impl SettingsView {
                     tracker.set_config(config, cx);
                 });
             });
+        let mpv_switch = Switch::new("settings-tracking-mpv", config.mpv.enabled)
+            .name("mpv socket")
+            .on_click(move |_, _, cx| {
+                Tracker::global(cx).update(cx, |tracker, cx| {
+                    let mut config = tracker.config().clone();
+                    config.mpv.enabled = !config.mpv.enabled;
+                    tracker.set_config(config, cx);
+                });
+            });
+        let save_mpv = Button::new("settings-tracking-save-mpv")
+            .small()
+            .outline()
+            .label("Save path")
+            .on_click(cx.listener(|this, _, _, cx| {
+                let socket = this.mpv_socket.read(cx).text().trim().to_owned();
+                if socket.is_empty() {
+                    return;
+                }
+                Tracker::global(cx).update(cx, |tracker, cx| {
+                    let mut config = tracker.config().clone();
+                    config.mpv.socket_path = socket;
+                    tracker.set_config(config, cx);
+                });
+            }));
 
         div()
             .flex()
@@ -557,8 +590,28 @@ impl SettingsView {
                     "Track playback",
                     vec![setting(
                         "Tracking",
-                        "Detects the anime playing in your foreground window — in any desktop player or browser — and updates the episode once you have watched enough of it. Reads active window titles on Windows, X11, and Wayland desktops that expose the focused window.",
+                        "Detects the anime playing in your foreground window — in any desktop player or browser — and updates the episode once you have watched enough of it. Reads active window titles on Windows, X11, and Wayland desktops that expose the focused window. mpv can optionally report exact playback position over its IPC socket.",
                         tracking_switch,
+                        cx,
+                    )],
+                    cx,
+                ),
+                section_action(
+                    "mpv socket",
+                    Some(save_mpv.into_any_element()),
+                    vec![setting(
+                        "mpv IPC",
+                        "Also reads exact position, duration and pause state from mpv's JSON IPC socket. Takes priority over window detection while mpv is connected. Launch mpv with --input-ipc-server=<path>.",
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(theme.metrics.pad)
+                            .child(mpv_switch)
+                            .child(
+                                div().w(theme.metrics.control * 10.).child(
+                                    Field::new(&self.mpv_socket, cx).label("Socket path"),
+                                ),
+                            ),
                         cx,
                     )],
                     cx,

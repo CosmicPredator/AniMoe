@@ -4,7 +4,7 @@ members = ["crates/*"]
 exclude = ["crates/app/android", "crates/app/android/vendor/gpui-mobile"]
 
 [workspace.package]
-version = "0.1.1"
+version = "0.1.2"
 edition = "2024"
 # GPL-3.0-or-later keeps the licence compatible with the GPL-3.0-or-later
 # reference project, Sonora.
@@ -30,6 +30,7 @@ storage = { path = "crates/storage" }
 ui = { path = "crates/ui" }
 views = { path = "crates/views" }
 
+anitomy-ng = "1.0.11"
 anyhow = "1.0"
 async-trait = "0.1.92"
 ashpd = { version = "0.13", default-features = false, features = ["async-io", "settings"] }

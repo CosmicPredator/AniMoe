@@ -4,7 +4,9 @@
 //!
 //! The tracker reads the active window's title and owning app once every
 //! couple of seconds, strips the player/browser/site labels around it, and
-//! matches the work and episode against the **anime** library. There is no
+//! parses the work title, season and episode with Anitomy (the parser Taiga
+//! uses, ported to Rust as `anitomy-ng`) before matching against the
+//! **anime** library. There is no
 //! playback position in a window title, so progress is time-based: while the
 //! matched window stays in the foreground, watch time accumulates against
 //! the episode's expected runtime (the media's `duration`, or
@@ -16,21 +18,42 @@
 //! Platform support lives in [`window`]: Win32 on Windows, and X11 plus the
 //! wlroots `foreign-toplevel-management` Wayland protocol on Linux. Other
 //! targets degrade to "no window detected" without failing the feature.
+//!
+//! When enabled, mpv is also polled over its JSON IPC socket first. mpv
+//! supplies exact playback position, duration and pause state; when it is
+//! not answering the foreground window probe takes over seamlessly.
 
+use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use anilist::error::ApiError;
+use anilist::model::media::Media;
+use anilist::model::paging::Page;
+use anilist::{AniList, MediaOps, SearchQuery};
 use gpui::{App, Context, Entity, EventEmitter, Task};
+use serde::{Deserialize, Serialize};
 use tracing as log;
 
 use crate::AniListApp;
 use crate::io::Io;
 use crate::library::{EntryEdit, Library, MediaId, MediaListStatus};
+use crate::library_filter::{MediaFormat, MediaStatus};
 use crate::session::{Session, SessionState};
 
 mod window;
 
-/// How often the foreground window is polled.
+/// How often the foreground window and mpv are polled.
 const TICK: Duration = Duration::from_secs(2);
+
+/// How long one mpv IPC exchange (connect + commands + replies) may take.
+const MPV_TIMEOUT: Duration = Duration::from_millis(750);
+
+/// The default mpv socket name: `mpvsocket`, the name the mpv community
+/// standardised on for `--input-ipc-server`. mpv creates a socket only when
+/// the user passes the option, so "no such file" means mpv is not running or
+/// not configured.
+pub const MPV_SOCKET_DEFAULT_FILE: &str = "mpvsocket";
 
 /// The most watch time one tick may add, so a suspended machine or a blocked
 /// probe never turns a long gap into minutes of credited watching.
@@ -56,9 +79,51 @@ pub const DEFAULT_EPISODE_MINUTES: u32 = 24;
 /// other `app_state` records.
 const CONFIG_KEY: &str = "tracker.config";
 
+/// The storage key the user's title → media mappings persist under.
+const MAPPINGS_KEY: &str = "tracker.mappings";
+
+/// The most candidates one unmatched-title search lists for the user.
+const CANDIDATE_LIMIT: u32 = 5;
+
+/// The default mpv endpoint: `mpvsocket` in the system temp dir on Unix, or
+/// the equivalent named pipe on Windows.
+#[cfg(not(target_os = "windows"))]
+pub fn default_socket_path() -> String {
+    std::env::temp_dir()
+        .join(MPV_SOCKET_DEFAULT_FILE)
+        .to_string_lossy()
+        .into_owned()
+}
+
+/// Windows mpv connects through a named pipe; `--input-ipc-server` takes the
+/// `\\.\pipe\...` path form there.
+#[cfg(target_os = "windows")]
+pub fn default_socket_path() -> String {
+    format!(r"\\.\pipe\{MPV_SOCKET_DEFAULT_FILE}")
+}
+
 // ---------------------------------------------------------------------------
 // Configuration
 // ---------------------------------------------------------------------------
+
+/// The per-player mpv settings.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MpvConfig {
+    /// Whether mpv's JSON IPC socket is polled alongside window detection.
+    pub enabled: bool,
+    /// The IPC socket path (`--input-ipc-server`): a Unix socket on Unix and a
+    /// named pipe (`\\.\pipe\...`) on Windows.
+    pub socket_path: String,
+}
+
+impl Default for MpvConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            socket_path: default_socket_path(),
+        }
+    }
+}
 
 /// The tracker's configuration, all of it user opt-in.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -69,6 +134,8 @@ pub struct TrackerConfig {
     /// The watched share, as a percent between [`THRESHOLD_MIN`] and
     /// [`THRESHOLD_MAX`], a session must reach before its episode is saved.
     pub threshold: u32,
+    /// Optional mpv socket source, polled before the foreground window.
+    pub mpv: MpvConfig,
 }
 
 impl Default for TrackerConfig {
@@ -76,6 +143,7 @@ impl Default for TrackerConfig {
         Self {
             enabled: false,
             threshold: THRESHOLD_DEFAULT,
+            mpv: MpvConfig::default(),
         }
     }
 }
@@ -83,15 +151,19 @@ impl Default for TrackerConfig {
 impl TrackerConfig {
     fn to_json(&self) -> serde_json::Value {
         serde_json::json!({
-            "version": 2,
+            "version": 3,
             "enabled": self.enabled,
             "threshold": self.threshold,
+            "mpv": {
+                "enabled": self.mpv.enabled,
+                "socketPath": self.mpv.socket_path,
+            },
         })
     }
 
-    /// Reads a persisted configuration back. Older shapes with `vlc`/`mpv`
-    /// fields keep their `enabled` and `threshold`; unknown or malformed
-    /// parts fall back to the default field by field.
+    /// Reads a persisted configuration back. The older v1 shape with
+    /// `vlc`/`mpv` fields keeps the mpv socket settings while VLC is ignored;
+    /// unknown or malformed parts fall back to the default field by field.
     fn from_json(value: &serde_json::Value) -> Self {
         let mut config = Self::default();
         let Some(object) = value.as_object() else {
@@ -107,6 +179,17 @@ impl TrackerConfig {
             .and_then(|value| u32::try_from(value).ok())
             .map(|value| value.clamp(THRESHOLD_MIN, THRESHOLD_MAX))
             .unwrap_or(config.threshold);
+        if let Some(mpv) = object.get("mpv") {
+            config.mpv.enabled = mpv
+                .get("enabled")
+                .and_then(serde_json::Value::as_bool)
+                .unwrap_or(config.mpv.enabled);
+            if let Some(path) = mpv.get("socketPath").and_then(serde_json::Value::as_str)
+                && !path.is_empty()
+            {
+                config.mpv.socket_path = path.to_owned();
+            }
+        }
         config
     }
 }
@@ -115,14 +198,22 @@ impl TrackerConfig {
 // What one poll found, and what the tracker holds
 // ---------------------------------------------------------------------------
 
-/// One foreground window sample, player-agnostic. `player` is the owning
-/// app's display label (for the chip and tray) and `title` is the raw window
-/// title the parser works on.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// One playback sample, player-agnostic. `player` is the owning app's display
+/// label (for the chip and tray) and `title` is the raw title the parser
+/// works on. mpv also supplies exact playback position, duration and pause
+/// state; window samples leave those `None` and use active foreground time.
+#[derive(Clone, Debug, PartialEq)]
 pub struct Sample {
     /// The app's display name: `"mpv"`, `"Chrome"`, `"Firefox"`, ...
     pub player: String,
     pub title: String,
+    /// Playback position in seconds, when the source reports it (mpv).
+    pub position: Option<f64>,
+    /// Media duration in seconds, when the source reports it (mpv).
+    pub duration: Option<f64>,
+    /// Whether playback is active. Window detection is active whenever the
+    /// matched window is in the foreground.
+    pub playing: bool,
 }
 
 /// What the chip shows for the work being tracked right now. `None` on the
@@ -134,6 +225,14 @@ pub struct Tracking {
     pub file_title: String,
     /// The matched entry's display title.
     pub series: Option<String>,
+    /// The matched media's cover art, when known.
+    pub cover: Option<String>,
+    /// The matched media's release format.
+    pub format: MediaFormat,
+    /// The matched media's airing/publication status.
+    pub media_status: MediaStatus,
+    /// The matched media's release year, when known.
+    pub year: Option<i32>,
     /// The episode parsed from the window title.
     pub episode: Option<u32>,
     /// The episode the title ends on (a range like `05-06` covers up to here).
@@ -142,6 +241,8 @@ pub struct Tracking {
     pub media_id: Option<MediaId>,
     /// The matched entry's status, for the editor's tab.
     pub status: MediaListStatus,
+    /// Whether the mapped media has an entry in the anime library.
+    pub in_library: bool,
     /// The entry's progress when the session was recognised or last saved.
     pub entry_progress: u32,
     /// The entry's known total, when the media carries one.
@@ -169,6 +270,86 @@ impl Tracking {
     }
 }
 
+/// One AniList search result offered when the parsed title matches nothing
+/// in the anime library. Selecting it stores a title mapping so the same
+/// window title resolves automatically from then on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TitleCandidate {
+    pub media_id: MediaId,
+    pub title: String,
+    pub romaji: Option<String>,
+    pub english: Option<String>,
+    pub native: Option<String>,
+    pub cover: Option<String>,
+    pub episodes: Option<u32>,
+    pub format: MediaFormat,
+    pub media_status: MediaStatus,
+    pub year: Option<i32>,
+    /// Whether the result is already in the viewer's anime library.
+    pub in_library: bool,
+}
+
+/// Lifecycle of the AniList fallback search for an unmatched title.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CandidateSearch {
+    Loading,
+    Ready(Vec<TitleCandidate>),
+    Failed(String),
+}
+
+/// A playing title the tracker parsed but could not match in the library or
+/// saved mappings, together with the best AniList matches to choose from.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Unmatched {
+    /// The parsed work title (lowercased by the parser).
+    pub title: String,
+    pub season: Option<u32>,
+    pub player: String,
+    pub file_title: String,
+    pub episode: Option<u32>,
+    pub episode_end: Option<u32>,
+    pub playing: bool,
+    pub fraction: f32,
+    pub watched_seconds: f64,
+    pub episode_seconds: f64,
+    pub search: CandidateSearch,
+}
+
+/// The title → media mapping persisted across runs, keyed by the normalised
+/// parsed title (with its season, when the parser found one).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct TitleMapping {
+    #[serde(rename = "mediaId")]
+    media_id: MediaId,
+    title: String,
+    #[serde(default)]
+    episodes: Option<u32>,
+    #[serde(default)]
+    cover: Option<String>,
+    #[serde(default)]
+    format: Option<MediaFormat>,
+    #[serde(default)]
+    media_status: Option<MediaStatus>,
+    #[serde(default)]
+    year: Option<i32>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct MappingFile {
+    version: u32,
+    titles: HashMap<String, TitleMapping>,
+}
+
+/// The in-flight fallback state for a parsed title that matched nothing.
+struct Pending {
+    view: Unmatched,
+    key: String,
+    /// When the previous active tick was applied (or `None` while paused).
+    last_active: Option<Instant>,
+    /// The search text sent to AniList.
+    query: String,
+}
+
 /// What the tracker tells its subscribers.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TrackerEvent {
@@ -187,12 +368,23 @@ pub enum TrackerEvent {
 pub struct Tracker {
     io: Io,
     db: storage::Database,
+    api: Arc<AniList>,
     session: Entity<Session>,
     anime: Entity<Library>,
     config: TrackerConfig,
+    /// The user's persisted title → media mappings.
+    mappings: HashMap<String, TitleMapping>,
     /// What the foreground window is playing, as last parsed and matched.
     /// `None` while no matching window is active or tracking is off.
     current: Option<Tracking>,
+    /// A parsed title that matched nothing yet, awaiting the user's pick from
+    /// the AniList search results.
+    pending: Option<Pending>,
+    /// Generation guard for fallback searches; bumped whenever the pending
+    /// title changes or is cleared, so a superseded reply never applies.
+    search_generation: u64,
+    /// The fallback search in flight; replacing it cancels the previous one.
+    search_task: Option<Task<()>>,
     /// When the previous active tick was applied, so watch time accumulates
     /// only while the matched window stays in the foreground.
     last_active: Option<Instant>,
@@ -218,6 +410,7 @@ impl Tracker {
     pub(crate) fn new(
         io: Io,
         db: storage::Database,
+        api: Arc<AniList>,
         session: Entity<Session>,
         anime: Entity<Library>,
         cx: &mut Context<Self>,
@@ -234,6 +427,38 @@ impl Tracker {
                     .filter(|config| *config != TrackerConfig::default());
                 if let Some(config) = config {
                     this.update(cx, |this, cx| this.set_config(config, cx)).ok();
+                }
+            }
+        })
+        .detach();
+
+        // Load the saved title mappings in the background, the configuration's
+        // pattern. Any mapping chosen before the load lands wins on merge.
+        let mappings_load = io.spawn_blocking({
+            let db = db.clone();
+            move || db.state().kv_get(MAPPINGS_KEY)
+        });
+        cx.spawn(async move |this, cx| {
+            if let Ok(Ok(Some(text))) = mappings_load.await {
+                let mappings = serde_json::from_str::<MappingFile>(&text)
+                    .map(|file| file.titles)
+                    .unwrap_or_default();
+                if !mappings.is_empty() {
+                    this.update(cx, |this, cx| {
+                        let mut changed = false;
+                        for (key, mapping) in mappings {
+                            if let std::collections::hash_map::Entry::Vacant(slot) =
+                                this.mappings.entry(key)
+                            {
+                                slot.insert(mapping);
+                                changed = true;
+                            }
+                        }
+                        if changed {
+                            cx.notify();
+                        }
+                    })
+                    .ok();
                 }
             }
         })
@@ -256,10 +481,15 @@ impl Tracker {
         Self {
             io,
             db,
+            api,
             session,
             anime,
             config: TrackerConfig::default(),
+            mappings: HashMap::new(),
             current: None,
+            pending: None,
+            search_generation: 0,
+            search_task: None,
             last_active: None,
             away_since: None,
             applied: None,
@@ -291,6 +521,11 @@ impl Tracker {
         self.current.as_ref()
     }
 
+    /// The parsed title awaiting the user's choice of an AniList match.
+    pub fn unmatched(&self) -> Option<&Unmatched> {
+        self.pending.as_ref().map(|pending| &pending.view)
+    }
+
     /// Replaces the configuration and persists it. Toggling the feature
     /// clears the recognition state, so a re-enabled tracker never keeps a
     /// stale session or a stale once-per-pair guard.
@@ -299,8 +534,9 @@ impl Tracker {
             return;
         }
         let feature_toggled = self.config.enabled != config.enabled;
+        let mpv_toggled = self.config.mpv != config.mpv;
         self.config = config;
-        if feature_toggled {
+        if feature_toggled || mpv_toggled {
             self.reset_file();
         }
         cx.notify();
@@ -331,9 +567,21 @@ impl Tracker {
     /// guard forgets, so a later window can be written again.
     fn reset_file(&mut self) {
         self.current = None;
+        self.pending = None;
+        self.search_task = None;
+        self.search_generation = self.search_generation.wrapping_add(1);
         self.last_active = None;
         self.away_since = None;
         self.applied = None;
+    }
+
+    /// Clears the unmatched-title search state and invalidates any reply in
+    /// flight. Notifies only when there was something to clear.
+    fn clear_pending(&mut self, cx: &mut Context<Self>) {
+        if self.pending.take().is_some() || self.search_task.take().is_some() {
+            self.search_generation = self.search_generation.wrapping_add(1);
+            cx.notify();
+        }
     }
 
     // ------------------------------------------------------------------ tick
@@ -354,10 +602,12 @@ impl Tracker {
             return;
         }
         let io = self.io.clone();
-        self.task = Some(
-            self.io
-                .load(poll(io), |this, result, cx| this.apply(result, cx), cx),
-        );
+        let mpv = self.config.mpv.clone();
+        self.task = Some(self.io.load(
+            poll(io, mpv),
+            |this, result, cx| this.apply(result, cx),
+            cx,
+        ));
     }
 
     /// Applies one poll's answer. Probe failures are "no window", never a
@@ -373,45 +623,368 @@ impl Tracker {
         };
         let now = Instant::now();
         let Some(sample) = sample else {
+            self.clear_pending(cx);
             self.mark_inactive(now, cx);
             return;
         };
-        let Some(tracking) = self.recognize(&sample, cx) else {
+        let Some(parsed) =
+            parse::parse_window_title(&sample.title).filter(|parsed| !parsed.title.is_empty())
+        else {
+            self.clear_pending(cx);
             self.mark_inactive(now, cx);
             return;
         };
+        if let Some(tracking) = self.recognize(&sample, &parsed, cx) {
+            self.clear_pending(cx);
+            self.apply_tracking(sample, tracking, now, cx);
+            return;
+        }
+        self.mark_inactive(now, cx);
+        self.update_unmatched(sample, parsed, now, cx);
+    }
 
+    /// Applies one recognized session to the tracked state, accumulating
+    /// watch time or taking mpv's exact position and duration.
+    fn apply_tracking(
+        &mut self,
+        sample: Sample,
+        tracking: Tracking,
+        now: Instant,
+        cx: &mut Context<Self>,
+    ) {
+        // mpv reports exact position and duration; window detection supplies
+        // only foreground title, so its watch time accumulates per tick.
+        let timed = match (sample.position, sample.duration) {
+            (Some(position), Some(duration)) if duration > 0. => Some((position.max(0.), duration)),
+            _ => None,
+        };
         let same_session = self.current.as_ref().is_some_and(|current| {
             current.media_id == tracking.media_id
                 && current.episode == tracking.episode
                 && current.episode_end == tracking.episode_end
         });
         if same_session {
-            let delta = self
-                .last_active
-                .map(|last| now.saturating_duration_since(last).min(MAX_STEP))
-                .unwrap_or(Duration::ZERO);
+            let delta = if timed.is_none() && sample.playing {
+                self.last_active
+                    .map(|last| now.saturating_duration_since(last).min(MAX_STEP))
+                    .unwrap_or(Duration::ZERO)
+            } else {
+                Duration::ZERO
+            };
             if let Some(current) = self.current.as_mut() {
-                current.player = tracking.player;
-                current.file_title = tracking.file_title;
-                current.playing = true;
-                current.watched_seconds = (current.watched_seconds + delta.as_secs_f64())
-                    .min(current.episode_seconds.max(1.));
-                current.fraction = (current.watched_seconds / current.episode_seconds.max(1.))
-                    .clamp(0., 1.) as f32;
+                current.player = sample.player.clone();
+                current.file_title = sample.title.clone();
+                current.playing = sample.playing;
+                if let Some((position, duration)) = timed {
+                    current.episode_seconds = duration;
+                    current.watched_seconds = position.min(duration);
+                    current.fraction = (position / duration).clamp(0., 1.) as f32;
+                } else if sample.playing {
+                    current.watched_seconds = (current.watched_seconds + delta.as_secs_f64())
+                        .min(current.episode_seconds.max(1.));
+                    current.fraction = (current.watched_seconds / current.episode_seconds.max(1.))
+                        .clamp(0., 1.) as f32;
+                }
             }
         } else {
             let mut fresh = tracking;
-            fresh.playing = true;
-            fresh.watched_seconds = 0.;
-            fresh.fraction = 0.;
+            fresh.playing = sample.playing;
+            if let Some((position, duration)) = timed {
+                fresh.episode_seconds = duration;
+                fresh.watched_seconds = position.min(duration);
+                fresh.fraction = (position / duration).clamp(0., 1.) as f32;
+            } else {
+                fresh.watched_seconds = 0.;
+                fresh.fraction = 0.;
+            }
             self.current = Some(fresh);
             self.applied = None;
         }
         self.away_since = None;
-        self.last_active = Some(now);
+        self.last_active = match sample.playing {
+            true => Some(now),
+            false => None,
+        };
         self.maybe_save(cx);
         cx.notify();
+    }
+
+    /// Records a parsed title that matched nothing and starts the AniList
+    /// fallback search when it is new. Repeated ticks on the same title only
+    /// update its playback time and pause state.
+    fn update_unmatched(
+        &mut self,
+        sample: Sample,
+        parsed: parse::Parsed,
+        now: Instant,
+        cx: &mut Context<Self>,
+    ) {
+        let key = mapping_key(&parsed);
+        let timed = match (sample.position, sample.duration) {
+            (Some(position), Some(duration)) if duration > 0. => Some((position.max(0.), duration)),
+            _ => None,
+        };
+        let same = self
+            .pending
+            .as_ref()
+            .is_some_and(|pending| pending.key == key);
+        if same {
+            let delta = if timed.is_none() && sample.playing {
+                self.pending
+                    .as_ref()
+                    .and_then(|pending| pending.last_active)
+                    .map(|last| now.saturating_duration_since(last).min(MAX_STEP))
+                    .unwrap_or(Duration::ZERO)
+            } else {
+                Duration::ZERO
+            };
+            if let Some(pending) = self.pending.as_mut() {
+                pending.view.player = sample.player;
+                pending.view.file_title = sample.title;
+                pending.view.playing = sample.playing;
+                if let Some((position, duration)) = timed {
+                    pending.view.episode_seconds = duration;
+                    pending.view.watched_seconds = position.min(duration);
+                    pending.view.fraction = (position / duration).clamp(0., 1.) as f32;
+                } else if sample.playing {
+                    pending.view.watched_seconds = (pending.view.watched_seconds
+                        + delta.as_secs_f64())
+                    .min(pending.view.episode_seconds.max(1.));
+                    pending.view.fraction = (pending.view.watched_seconds
+                        / pending.view.episode_seconds.max(1.))
+                    .clamp(0., 1.) as f32;
+                }
+                pending.last_active = match sample.playing {
+                    true => Some(now),
+                    false => None,
+                };
+            }
+        } else {
+            let episode_seconds = f64::from(DEFAULT_EPISODE_MINUTES) * 60.;
+            let (watched_seconds, fraction) = match timed {
+                Some((position, duration)) => (
+                    position.min(duration),
+                    (position / duration).clamp(0., 1.) as f32,
+                ),
+                None => (0., 0.),
+            };
+            let episode_seconds = timed
+                .map(|(_, duration)| duration)
+                .unwrap_or(episode_seconds);
+            let query = parsed.title.clone();
+            self.pending = Some(Pending {
+                view: Unmatched {
+                    title: parsed.title.clone(),
+                    season: parsed.season,
+                    player: sample.player,
+                    file_title: sample.title,
+                    episode: Some(parsed.episode),
+                    episode_end: parsed.episode_end,
+                    playing: sample.playing,
+                    fraction,
+                    watched_seconds,
+                    episode_seconds,
+                    search: CandidateSearch::Loading,
+                },
+                key: key.clone(),
+                last_active: match sample.playing {
+                    true => Some(now),
+                    false => None,
+                },
+                query,
+            });
+            self.start_search(key, cx);
+        }
+        cx.notify();
+    }
+
+    /// Starts (or retries) the AniList search for the pending parsed title.
+    fn start_search(&mut self, key: String, cx: &mut Context<Self>) {
+        let Some(query) = self.pending.as_ref().map(|pending| pending.query.clone()) else {
+            return;
+        };
+        self.search_generation = self.search_generation.wrapping_add(1);
+        let generation = self.search_generation;
+        let api = self.api.clone();
+        if let Some(pending) = self.pending.as_mut() {
+            pending.view.search = CandidateSearch::Loading;
+        }
+        self.search_task = Some(self.io.load(
+            async move {
+                Ok::<_, anyhow::Error>(
+                    api.search(
+                        SearchQuery {
+                            text: query,
+                            kind: Some(anilist::MediaKind::Anime),
+                        },
+                        Page::new(1, CANDIDATE_LIMIT),
+                    )
+                    .await,
+                )
+            },
+            move |this, result, cx| this.apply_search(generation, key, result, cx),
+            cx,
+        ));
+        cx.notify();
+    }
+
+    /// Retries the fallback search after it failed.
+    pub fn retry_search(&mut self, cx: &mut Context<Self>) {
+        let Some(key) = self.pending.as_ref().map(|pending| pending.key.clone()) else {
+            return;
+        };
+        self.search_task = None;
+        self.start_search(key, cx);
+    }
+
+    fn apply_search(
+        &mut self,
+        generation: u64,
+        key: String,
+        result: anyhow::Result<Result<anilist::model::paging::Paged<Vec<Media>>, ApiError>>,
+        cx: &mut Context<Self>,
+    ) {
+        if generation != self.search_generation {
+            return;
+        }
+        let matches_pending = self
+            .pending
+            .as_ref()
+            .is_some_and(|pending| pending.key == key);
+        if !matches_pending {
+            return;
+        }
+        let outcome = result.unwrap_or_else(|error| Err(ApiError::Parse(format!("{error:#}"))));
+        let search = match outcome {
+            Ok(page) => {
+                let library = self.anime.read(cx);
+                let candidates = page
+                    .items
+                    .iter()
+                    .map(|media| {
+                        let in_library = library.entry(media.id).is_some();
+                        candidate_from_media(media, in_library)
+                    })
+                    .collect();
+                CandidateSearch::Ready(candidates)
+            }
+            Err(error) => {
+                crate::noted(&error, cx);
+                CandidateSearch::Failed(error.to_string())
+            }
+        };
+        if let Some(pending) = self.pending.as_mut() {
+            pending.view.search = search;
+        }
+        self.search_task = None;
+        cx.notify();
+    }
+
+    /// Stores the user's chosen match for the pending title mapping and
+    /// starts tracking that media immediately. The mapping persists under the
+    /// normalised parsed title so future polls resolve without another search.
+    pub fn select_candidate(&mut self, media_id: MediaId, cx: &mut Context<Self>) {
+        let Some(pending) = self.pending.as_ref() else {
+            return;
+        };
+        let CandidateSearch::Ready(candidates) = &pending.view.search else {
+            return;
+        };
+        let Some(candidate) = candidates
+            .iter()
+            .find(|candidate| candidate.media_id == media_id)
+            .cloned()
+        else {
+            return;
+        };
+        let key = pending.key.clone();
+        let mapping = TitleMapping {
+            media_id,
+            title: candidate.title.clone(),
+            episodes: candidate.episodes,
+            cover: candidate.cover.clone(),
+            format: Some(candidate.format),
+            media_status: Some(candidate.media_status),
+            year: candidate.year,
+        };
+        self.mappings.insert(key, mapping);
+        self.persist_mappings();
+
+        let pending = self.pending.take();
+        self.search_task = None;
+        self.search_generation = self.search_generation.wrapping_add(1);
+        let Some(pending) = pending else {
+            return;
+        };
+        let view = pending.view;
+        let entry = self.anime.read(cx).entry(media_id).cloned();
+        let status = entry
+            .as_ref()
+            .map(|entry| entry.status)
+            .unwrap_or(MediaListStatus::Unknown);
+        let entry_progress = entry.as_ref().map(|entry| entry.progress).unwrap_or(0);
+        let entry_total = entry
+            .as_ref()
+            .and_then(|entry| entry.media.as_ref().and_then(|media| media.episodes))
+            .or(candidate.episodes);
+        let cover = entry
+            .as_ref()
+            .and_then(|entry| entry.media.as_ref())
+            .and_then(|media| media.cover_url())
+            .map(str::to_owned)
+            .or_else(|| candidate.cover.clone());
+        let media = entry.as_ref().and_then(|entry| entry.media.as_ref());
+        let tracking = Tracking {
+            player: view.player,
+            file_title: view.file_title,
+            series: Some(candidate.title),
+            cover,
+            format: media
+                .and_then(|media| media.format)
+                .unwrap_or(candidate.format),
+            media_status: media
+                .and_then(|media| media.status)
+                .unwrap_or(candidate.media_status),
+            year: media.and_then(|media| media.season_year).or(candidate.year),
+            episode: view.episode,
+            episode_end: view.episode_end,
+            media_id: Some(media_id),
+            status,
+            in_library: entry.is_some(),
+            entry_progress,
+            entry_total,
+            fraction: view.fraction,
+            playing: view.playing,
+            watched_seconds: view.watched_seconds,
+            episode_seconds: view.episode_seconds,
+        };
+        self.current = Some(tracking);
+        self.applied = None;
+        self.away_since = None;
+        self.last_active = pending.last_active;
+        self.maybe_save(cx);
+        cx.notify();
+    }
+
+    /// Writes the current title mapping table to `app_state`.
+    fn persist_mappings(&self) {
+        let db = self.db.clone();
+        let body = MappingFile {
+            version: 1,
+            titles: self.mappings.clone(),
+        };
+        let body = match serde_json::to_string(&body) {
+            Ok(body) => body,
+            Err(error) => {
+                log::warn!(%error, "serialising tracker mappings failed");
+                return;
+            }
+        };
+        drop(self.io.spawn_blocking(move || {
+            if let Err(error) = db.state().kv_set(MAPPINGS_KEY, &body) {
+                log::warn!(%error, "persisting tracker mappings failed");
+            }
+        }));
     }
 
     /// Pauses the current session when the foreground window is not a
@@ -447,15 +1020,56 @@ impl Tracker {
         }
     }
 
-    /// Parses the window title and matches it against the anime library. A
-    /// title with no episode marker, or one that matches nothing in the
-    /// library, is not a tracked session.
-    fn recognize(&self, sample: &Sample, cx: &App) -> Option<Tracking> {
-        let parsed = parse::parse_window_title(&sample.title)?;
-        if parsed.title.is_empty() {
-            return None;
-        }
+    /// Resolves a parsed title against the user's saved mappings first, then
+    /// the anime library's romaji, English, native, preferred titles and
+    /// synonyms. A title that matches neither is left to the fallback search.
+    fn recognize(&self, sample: &Sample, parsed: &parse::Parsed, cx: &App) -> Option<Tracking> {
         let library = self.anime.read(cx);
+        let episode_seconds = f64::from(DEFAULT_EPISODE_MINUTES) * 60.;
+        if let Some(mapping) = self.mappings.get(&mapping_key(parsed)) {
+            let entry = library.entry(mapping.media_id);
+            let series = entry
+                .and_then(|entry| entry.media.as_ref())
+                .and_then(|media| media.display_title())
+                .map(str::to_owned)
+                .or_else(|| Some(mapping.title.clone()));
+            let cover = entry
+                .and_then(|entry| entry.media.as_ref())
+                .and_then(|media| media.cover_url())
+                .map(str::to_owned)
+                .or_else(|| mapping.cover.clone());
+            let media = entry.and_then(|entry| entry.media.as_ref());
+            return Some(Tracking {
+                player: sample.player.clone(),
+                file_title: sample.title.clone(),
+                series,
+                cover,
+                format: media
+                    .and_then(|media| media.format)
+                    .or(mapping.format)
+                    .unwrap_or(MediaFormat::Unknown),
+                media_status: media
+                    .and_then(|media| media.status)
+                    .or(mapping.media_status)
+                    .unwrap_or(MediaStatus::Unknown),
+                year: media.and_then(|media| media.season_year).or(mapping.year),
+                episode: Some(parsed.episode),
+                episode_end: parsed.episode_end,
+                media_id: Some(mapping.media_id),
+                status: entry
+                    .map(|entry| entry.status)
+                    .unwrap_or(MediaListStatus::Unknown),
+                in_library: entry.is_some(),
+                entry_progress: entry.map(|entry| entry.progress).unwrap_or(0),
+                entry_total: entry
+                    .and_then(|entry| entry.media.as_ref().and_then(|media| media.episodes))
+                    .or(mapping.episodes),
+                fraction: 0.,
+                playing: true,
+                watched_seconds: 0.,
+                episode_seconds,
+            });
+        }
         let count = library.len(None);
         let entries = (0..count).filter_map(|index| library.entry_at(None, index));
         let matched = find_match(&parsed.title, entries)?;
@@ -465,15 +1079,29 @@ impl Tracker {
             .as_ref()
             .and_then(|media| media.display_title())
             .map(str::to_owned);
-        let episode_seconds = f64::from(DEFAULT_EPISODE_MINUTES) * 60.;
+        let cover = matched
+            .media
+            .as_ref()
+            .and_then(|media| media.cover_url())
+            .map(str::to_owned);
+        let media = matched.media.as_ref();
         Some(Tracking {
             player: sample.player.clone(),
             file_title: sample.title.clone(),
             series,
+            cover,
+            format: media
+                .and_then(|media| media.format)
+                .unwrap_or(MediaFormat::Unknown),
+            media_status: media
+                .and_then(|media| media.status)
+                .unwrap_or(MediaStatus::Unknown),
+            year: media.and_then(|media| media.season_year),
             episode: Some(parsed.episode),
             episode_end: parsed.episode_end,
             media_id: Some(media_id),
             status: matched.status,
+            in_library: true,
             entry_progress: matched.progress,
             entry_total: matched.media.as_ref().and_then(|media| media.episodes),
             fraction: 0.,
@@ -552,9 +1180,17 @@ impl Tracker {
     }
 }
 
-/// Probes the foreground window on the blocking pool and turns it into a
-/// player-agnostic [`Sample`].
-async fn poll(io: Io) -> anyhow::Result<Option<Sample>> {
+/// Polls mpv over its IPC socket when enabled, then falls back to the
+/// foreground window. Every poller folds its own failures into `None`/the
+/// next source, so a player being off is never a tracking error.
+async fn poll(io: Io, mpv: MpvConfig) -> anyhow::Result<Option<Sample>> {
+    if mpv.enabled {
+        match mpv_sample(&mpv.socket_path).await {
+            Ok(Some(sample)) => return Ok(Some(sample)),
+            Ok(None) => {}
+            Err(error) => log::debug!(%error, "mpv poll failed"),
+        }
+    }
     let window = io
         .spawn_blocking(window::foreground_window)
         .await
@@ -562,7 +1198,194 @@ async fn poll(io: Io) -> anyhow::Result<Option<Sample>> {
     Ok(window.map(|window| Sample {
         player: app_label(&window.app),
         title: window.title,
+        position: None,
+        duration: None,
+        playing: true,
     }))
+}
+
+// ---------------------------------------------------------------------------
+// mpv: JSON IPC over a Unix socket or a Windows named pipe
+// ---------------------------------------------------------------------------
+
+/// The properties one tick asks for, in request order.
+const MPV_PROPERTIES: [&str; 5] = ["media-title", "filename", "time-pos", "duration", "pause"];
+
+/// One mpv IPC exchange: connect, ask the properties, collect the replies
+/// until all are answered or the budget runs out, close. A fresh connection
+/// per tick keeps reconnect handling trivial.
+#[cfg(any(unix, windows))]
+async fn mpv_sample(socket_path: &str) -> anyhow::Result<Option<Sample>> {
+    let Some(stream) = connect_mpv(socket_path).await? else {
+        return Ok(None);
+    };
+    query_mpv(stream).await
+}
+
+/// Opens a fresh connection to mpv's Unix IPC socket. A missing socket or one
+/// nobody is listening on (a stale file left when mpv exited) is simply "mpv
+/// is not running", not a tracking error.
+#[cfg(unix)]
+async fn connect_mpv(socket_path: &str) -> anyhow::Result<Option<tokio::net::UnixStream>> {
+    match tokio::time::timeout(MPV_TIMEOUT, tokio::net::UnixStream::connect(socket_path)).await {
+        Ok(Ok(stream)) => Ok(Some(stream)),
+        Ok(Err(error))
+            if matches!(
+                error.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused
+            ) =>
+        {
+            Ok(None)
+        }
+        Ok(Err(error)) => Err(anyhow::anyhow!("mpv socket: {error}")),
+        Err(_) => Err(anyhow::anyhow!("connecting to mpv timed out")),
+    }
+}
+
+/// Windows mpv listens on a named pipe (`\\.\pipe\...`), opened in
+/// non-blocking mode like the Unix socket. A missing pipe means mpv is not
+/// running; a busy one is retried until the budget runs out.
+#[cfg(windows)]
+async fn connect_mpv(
+    socket_path: &str,
+) -> anyhow::Result<Option<tokio::net::windows::named_pipe::NamedPipeClient>> {
+    use std::time::Instant;
+
+    use tokio::net::windows::named_pipe::ClientOptions;
+
+    let deadline = Instant::now() + MPV_TIMEOUT;
+    loop {
+        match ClientOptions::new().open(socket_path) {
+            Ok(client) => return Ok(Some(client)),
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused
+                ) =>
+            {
+                return Ok(None);
+            }
+            Err(error) if error.raw_os_error() == Some(231) && Instant::now() < deadline => {
+                // ERROR_PIPE_BUSY: mpv has a pipe but all instances are busy.
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+            Err(error) => return Err(anyhow::anyhow!("mpv pipe: {error}")),
+        }
+    }
+}
+
+/// Sends the property queries over `stream` and parses mpv's replies.
+#[cfg(any(unix, windows))]
+async fn query_mpv<S>(mut stream: S) -> anyhow::Result<Option<Sample>>
+where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+{
+    use std::collections::HashMap;
+    use std::time::Instant;
+
+    use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
+
+    let mut commands = String::new();
+    for (index, property) in MPV_PROPERTIES.iter().enumerate() {
+        commands.push_str(&format!(
+            "{{\"command\":[\"get_property\",\"{property}\"],\"request_id\":{}}}\n",
+            index + 1
+        ));
+    }
+    tokio::time::timeout(MPV_TIMEOUT, stream.write_all(commands.as_bytes()))
+        .await
+        .map_err(|_| anyhow::anyhow!("writing to mpv timed out"))?
+        .map_err(|error| anyhow::anyhow!("mpv write: {error}"))?;
+
+    let mut reader = BufReader::new(stream);
+    let deadline = Instant::now() + MPV_TIMEOUT;
+    let mut answers: HashMap<u64, serde_json::Value> = HashMap::new();
+    let mut line = String::new();
+    while answers.len() < MPV_PROPERTIES.len() && Instant::now() < deadline {
+        let left = deadline.saturating_duration_since(Instant::now());
+        let read = tokio::time::timeout(left, reader.read_line(&mut line)).await;
+        let read = match read {
+            Ok(read) => read,
+            Err(_) => break, // the budget ran out with answers still missing
+        };
+        match read {
+            Ok(0) => break, // mpv closed the connection
+            Ok(_) => {}
+            Err(error) => return Err(anyhow::anyhow!("mpv read: {error}")),
+        }
+        if let Ok(value) = serde_json::from_str::<serde_json::Value>(line.trim_end()) {
+            // Event lines carry no request_id and are ignored.
+            if let Some(id) = value.get("request_id").and_then(serde_json::Value::as_u64) {
+                answers.insert(id, value);
+            }
+        }
+        line.clear();
+    }
+
+    // A successful `media-title` (or its `filename` fallback) is the sign a
+    // file is loaded at all; without it mpv answers "not running".
+    let title = answer_text(&answers, 1).or_else(|| answer_text(&answers, 2));
+    let Some(title) = title.filter(|title| !title.is_empty()) else {
+        return Ok(None);
+    };
+    let Some(position) = answer_number(&answers, 3) else {
+        return Ok(None);
+    };
+    let Some(duration) = answer_number(&answers, 4).filter(|duration| *duration > 0.) else {
+        return Ok(None);
+    };
+    let pause = answers
+        .get(&5)
+        .and_then(|value| value.get("data"))
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false);
+    Ok(Some(Sample {
+        player: "mpv".to_owned(),
+        title,
+        position: Some(position),
+        duration: Some(duration),
+        playing: !pause,
+    }))
+}
+
+/// The `data` of one reply when its `error` is `"success"` and the value is a
+/// string.
+#[cfg(any(unix, windows))]
+fn answer_text(
+    answers: &std::collections::HashMap<u64, serde_json::Value>,
+    id: u64,
+) -> Option<String> {
+    let value = answers.get(&id)?;
+    if value.get("error").and_then(serde_json::Value::as_str) != Some("success") {
+        return None;
+    }
+    value
+        .get("data")
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_owned)
+}
+
+/// The `data` of one reply when its `error` is `"success"` and the value is a
+/// finite number.
+#[cfg(any(unix, windows))]
+fn answer_number(
+    answers: &std::collections::HashMap<u64, serde_json::Value>,
+    id: u64,
+) -> Option<f64> {
+    let value = answers.get(&id)?;
+    if value.get("error").and_then(serde_json::Value::as_str) != Some("success") {
+        return None;
+    }
+    value
+        .get("data")
+        .and_then(serde_json::Value::as_f64)
+        .filter(|number| number.is_finite())
+}
+
+/// On platforms without named pipes or Unix sockets mpv never answers.
+#[cfg(not(any(unix, windows)))]
+async fn mpv_sample(_socket_path: &str) -> anyhow::Result<Option<Sample>> {
+    Ok(None)
 }
 
 /// A tidy display label for the owning process or app id.
@@ -643,8 +1466,43 @@ fn find_match<'a>(
         ]
         .into_iter()
         .flatten()
+        .chain(media.synonyms.iter().map(String::as_str))
         .any(|title| title_matches(&file, &file_tokens, title))
     })
+}
+
+/// The key a parsed title maps under: its normalised title, plus the season
+/// when the parser found one so different seasons can map independently.
+fn mapping_key(parsed: &parse::Parsed) -> String {
+    let title = parse::normalize(&parsed.title);
+    match parsed.season {
+        Some(season) => format!("{title}#s{season}"),
+        None => title,
+    }
+}
+
+/// Builds a candidate row from one AniList search result.
+fn candidate_from_media(media: &Media, in_library: bool) -> TitleCandidate {
+    let title = media.display_title().unwrap_or("Unknown title").to_owned();
+    let alternate = |value: &Option<String>| value.clone().filter(|value| value != &title);
+    TitleCandidate {
+        media_id: media.id,
+        romaji: alternate(&media.title.romaji),
+        english: alternate(&media.title.english),
+        native: alternate(&media.title.native),
+        title,
+        cover: media
+            .cover_image
+            .extra_large
+            .clone()
+            .or_else(|| media.cover_image.large.clone())
+            .or_else(|| media.cover_image.medium.clone()),
+        episodes: media.episodes,
+        format: media.format,
+        media_status: media.status,
+        year: media.season_year,
+        in_library,
+    }
 }
 
 /// The match rule for one candidate title against the parsed file title.
@@ -699,16 +1557,23 @@ fn contains_with_noise<'a>(outer: &[&'a str], inner: &[&'a str]) -> bool {
 // ---------------------------------------------------------------------------
 
 /// A file name or window title parsed into its series title and episode span.
+///
+/// The work title, season and episode(s) come from Anitomy — the parser
+/// Taiga uses, via its pure-Rust port `anitomy-ng`. Window titles are first
+/// stripped of the player/browser/site labels around the work's name, then
+/// handed to Anitomy exactly like a filename.
 pub mod parse {
-    /// A parsed file name: the cleaned series title, an optional season from
-    /// the folder path, and the episode span the file covers.
+    use anitomy_ng::{Element, ElementKind, Options};
+
+    /// A parsed title: the cleaned series title, an optional season from the
+    /// title or path, and the episode span the input covers.
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct Parsed {
         pub title: String,
         pub season: Option<u32>,
         pub episode: u32,
         /// The last episode of a range (`Title 05-06` covers up to 6); `None`
-        /// for a single-episode file.
+        /// for a single-episode input.
         pub episode_end: Option<u32>,
     }
 
@@ -795,37 +1660,41 @@ pub mod parse {
             || NOISE_WORDS.contains(&token)
     }
 
-    /// Parses a file path (a player's `path`/`filename`/title) into
-    /// [`Parsed`]. `None` when no episode marker is found at all.
-    ///
-    /// Shapes covered: `[Group] Title - 05 [1080p][Dual Audio].mkv`,
-    /// `Title S01E05`, `Title Episode 5`, `Title 05`, `[Group] Title E05 v2`,
-    /// `Title 05-06`, and a `Season 2` (or `S02`) folder above the file.
-    pub fn parse_path(path: &str) -> Option<Parsed> {
-        let mut parts = path
-            .split(['/', '\\'])
-            .filter(|part| !part.is_empty())
-            .collect::<Vec<_>>();
-        let file = parts.pop()?;
-        // The season may be named by any folder above the file; the closest
-        // one wins.
-        let mut season = None;
-        for folder in &parts {
-            if let Some(number) = season_of(folder) {
-                season = Some(number);
-            }
-        }
-
-        let stem = strip_extension(file);
-        let stem = strip_brackets(stem);
-        let marker = find_marker(&stem)?;
-        let title = clean_title(&stem[..marker.start]);
+    /// Reads Anitomy's elements into the tracker's parsed shape: the first
+    /// title, the first season, and the episode range when Anitomy emitted a
+    /// second episode element for a range like `05-06` or `ep. 1-5`.
+    fn parsed_from(elements: &[Element]) -> Option<Parsed> {
+        let title = elements
+            .iter()
+            .find(|element| element.kind == ElementKind::Title)
+            .map(|element| element.value.trim())
+            .filter(|title| !title.is_empty())?
+            .to_lowercase();
+        let mut episodes = elements
+            .iter()
+            .filter(|element| element.kind == ElementKind::Episode)
+            .filter_map(|element| element.value.trim().parse::<u32>().ok())
+            .filter(|episode| *episode > 0);
+        let episode = episodes.next()?;
+        let episode_end = episodes.find(|end| *end > episode);
+        let season = elements
+            .iter()
+            .find(|element| element.kind == ElementKind::Season)
+            .and_then(|element| element.value.trim().parse::<u32>().ok())
+            .filter(|season| *season > 0);
         Some(Parsed {
             title,
             season,
-            episode: marker.episode,
-            episode_end: marker.episode_end,
+            episode,
+            episode_end,
         })
+    }
+
+    /// Parses a file path (a player's `path`/`filename`/title) with Anitomy's
+    /// path-aware entry point. `None` when no title or episode is found.
+    pub fn parse_path(path: &str) -> Option<Parsed> {
+        let elements = anitomy_ng::parse_path(path, Options::default());
+        parsed_from(&elements)
     }
 
     /// App, browser and site labels that window titles carry around the
@@ -949,294 +1818,15 @@ pub mod parse {
         text
     }
 
-    /// Parses a foreground window title into the work's title and episode.
-    /// Player/browser/site segments (`- mpv`, `- Google Chrome`,
-    /// `- Crunchyroll`, leading `Watch `) are stripped first, then the
-    /// normal file-title parser runs on what remains.
+    /// Parses a foreground window title with Anitomy after stripping the
+    /// player/browser/site labels around the work's name (`- mpv`,
+    /// `- Google Chrome`, `- Crunchyroll`, leading `Watch `).
     pub fn parse_window_title(title: &str) -> Option<Parsed> {
         let cleaned = clean_window_title(title);
         if cleaned.is_empty() {
             return None;
         }
         parse_path(&cleaned)
-    }
-
-    /// The season number a folder name carries, if it is one.
-    fn season_of(folder: &str) -> Option<u32> {
-        let folder = folder.trim().to_lowercase();
-        let stripped = folder
-            .strip_prefix("season ")
-            .or_else(|| folder.strip_prefix("season"))
-            .unwrap_or(&folder);
-        let stripped = stripped.strip_prefix('s').unwrap_or(stripped);
-        let number = stripped.trim();
-        if !number.is_empty() && number.len() <= 4 && number.bytes().all(|b| b.is_ascii_digit()) {
-            number.parse().ok().filter(|n: &u32| *n > 0)
-        } else {
-            None
-        }
-    }
-
-    /// Strips a short final extension (`.mkv`, `.mp4`), when the stem keeps
-    /// something meaningful.
-    fn strip_extension(file: &str) -> &str {
-        match file.rfind('.') {
-            Some(at) if matches!(file.len() - at - 1, 1..=5) => &file[..at],
-            _ => file,
-        }
-    }
-
-    /// Removes `[...]`, `(...)` and `{...}` groups — fan groups, release tags
-    /// and hashes live in them — replacing each with a space. An unmatched
-    /// closer is just a separator.
-    fn strip_brackets(stem: &str) -> String {
-        let mut out = String::with_capacity(stem.len());
-        let mut depth = [0usize; 3];
-        for c in stem.chars() {
-            match c {
-                '[' | '(' | '{' => {
-                    let slot = match c {
-                        '[' => 0,
-                        '(' => 1,
-                        _ => 2,
-                    };
-                    depth[slot] += 1;
-                    out.push(' ');
-                }
-                ']' | ')' | '}' => {
-                    let slot = match c {
-                        ']' => 0,
-                        ')' => 1,
-                        _ => 2,
-                    };
-                    depth[slot] = depth[slot].saturating_sub(1);
-                    out.push(' ');
-                }
-                _ => {
-                    if depth.iter().all(|d| *d == 0) {
-                        out.push(c);
-                    }
-                }
-            }
-        }
-        out
-    }
-
-    /// Where the episode marker starts in the stem, and what it says.
-    struct Marker {
-        start: usize,
-        episode: u32,
-        episode_end: Option<u32>,
-    }
-
-    /// Finds the episode marker in the debracketed stem, highest-priority
-    /// shape first: `S01E05`, `Episode 5` / `Ep 5`, standalone `E05`, then a
-    /// trailing number (single or range). The range `N-M` is accepted wherever
-    /// the episode number was.
-    fn find_marker(stem: &str) -> Option<Marker> {
-        let lower = stem.to_lowercase();
-        let bytes = lower.as_bytes();
-        let digits_at = |at: usize| -> Option<(u32, usize)> {
-            let mut end = at;
-            while end < bytes.len() && bytes[end].is_ascii_digit() && end - at < 4 {
-                end += 1;
-            }
-            if end == at {
-                return None;
-            }
-            let number: u32 = lower[at..end].parse().ok()?;
-            Some((number, end))
-        };
-        let version_after = |end: usize| -> usize {
-            // An immediate "v2" belongs to the episode, not the title.
-            let mut end = end;
-            if lower[end..].starts_with('v')
-                && end + 1 < bytes.len()
-                && bytes[end + 1].is_ascii_digit()
-            {
-                end += 2;
-                while end < bytes.len() && bytes[end].is_ascii_digit() {
-                    end += 1;
-                }
-            }
-            end
-        };
-        // After an episode number: an optional separator, an `e`/dash/tilde and
-        // a second number — the range tail.
-        let range_after = |end: usize| -> (usize, Option<u32>) {
-            let at = version_after(end);
-            let gap = lower[at..]
-                .find(|c: char| !matches!(c, ' ' | '.' | '_' | '-'))
-                .unwrap_or(lower.len() - at);
-            let at = at + gap;
-            if at >= bytes.len() {
-                return (end, None);
-            }
-            let joined = matches!(bytes[at], b'e' | b'-' | b'~');
-            if joined {
-                let at = at + 1;
-                let gap = lower[at..]
-                    .find(|c: char| !matches!(c, ' ' | '.'))
-                    .unwrap_or(lower.len() - at);
-                let at = at + gap;
-                if let Some((number, end2)) = digits_at(at) {
-                    return (version_after(end2), Some(number));
-                }
-            }
-            (version_after(end), None)
-        };
-
-        let boundary_before = |at: usize| at == 0 || !bytes[at - 1].is_ascii_alphanumeric();
-
-        // S01E05 (and S01E05-06).
-        for (at, c) in lower.char_indices() {
-            if c != 's' || !boundary_before(at) {
-                continue;
-            }
-            let Some((season, after)) = digits_at(at + 1) else {
-                continue;
-            };
-            let gap = lower[after..]
-                .find(|c: char| !matches!(c, ' ' | '.' | '_' | '-'))
-                .unwrap_or(lower.len() - after);
-            let e_at = after + gap;
-            if e_at < bytes.len()
-                && bytes[e_at] == b'e'
-                && let Some((episode, end)) = digits_at(e_at + 1)
-                && season > 0
-                && episode > 0
-            {
-                let (_, episode_end) = range_after(end);
-                return Some(Marker {
-                    start: at,
-                    episode,
-                    episode_end,
-                });
-            }
-        }
-
-        // Episode 5 / Ep 5.
-        for prefix in ["episode", "ep"] {
-            let mut from = 0;
-            while let Some(at) = lower[from..].find(prefix) {
-                let at = from + at;
-                if boundary_before(at) {
-                    let mut after = at + prefix.len();
-                    let gap = lower[after..]
-                        .find(|c: char| !matches!(c, ' ' | '.' | '_' | '-'))
-                        .unwrap_or(lower.len() - after);
-                    after += gap;
-                    if let Some((episode, end)) = digits_at(after)
-                        && episode > 0
-                    {
-                        let (_, episode_end) = range_after(end);
-                        return Some(Marker {
-                            start: at,
-                            episode,
-                            episode_end,
-                        });
-                    }
-                }
-                from = at + prefix.len();
-            }
-        }
-
-        // E05 (standalone).
-        for (at, c) in lower.char_indices() {
-            if c != 'e' || !boundary_before(at) {
-                continue;
-            }
-            if let Some((episode, end)) = digits_at(at + 1)
-                && episode > 0
-            {
-                let (_, episode_end) = range_after(end);
-                return Some(Marker {
-                    start: at,
-                    episode,
-                    episode_end,
-                });
-            }
-        }
-
-        // A trailing number: `Title - 05`, `Title 05`, `Title 05-06`,
-        // `Title - 05v2`. The number must sit at the very end (after an
-        // optional version), preceded by a separator or nothing at all.
-        let trimmed = stem.trim_end();
-        if let Some((episode, episode_end, start)) = tail_number(trimmed) {
-            let preceded = start == 0 || trimmed[..start].ends_with([' ', '-', '_', '.']);
-            if preceded {
-                return Some(Marker {
-                    start,
-                    episode,
-                    episode_end,
-                });
-            }
-        }
-        None
-    }
-
-    /// The trailing number of `stem`, behind an optional `v2` version token:
-    /// `Some((episode, episode_end, byte start of the number run))`. For a
-    /// range the **first** number is the episode and the trailing one the end
-    /// (`05-06` starts at 5 and covers up to 6).
-    fn tail_number(stem: &str) -> Option<(u32, Option<u32>, usize)> {
-        let bytes = stem.as_bytes();
-        let mut at = stem.len();
-        // Skip a trailing version token `v2` so the number can end at it.
-        if at >= 2 && bytes[at - 1].is_ascii_digit() {
-            let mut digits_start = at - 1;
-            while digits_start > 0 && bytes[digits_start - 1].is_ascii_digit() {
-                digits_start -= 1;
-            }
-            if digits_start > 0 && bytes[digits_start - 1].eq_ignore_ascii_case(&b'v') {
-                at = digits_start - 1;
-            }
-        }
-        // The last number run: the range's end when a range is present.
-        let second_end = at;
-        while at > 0 && bytes[at - 1].is_ascii_digit() {
-            at -= 1;
-        }
-        if at == second_end {
-            return None;
-        }
-        let second = stem[at..second_end]
-            .parse::<u32>()
-            .ok()
-            .filter(|n| *n > 0)?;
-        // An optional range `-` (or `~`) in front of the last number.
-        let mut start = at;
-        let mut episode_end = None;
-        let mut episode = second;
-        if at >= 1 && matches!(bytes[at - 1], b'-' | b'~') {
-            let mut first_start = at - 1;
-            while first_start > 0 && bytes[first_start - 1].is_ascii_digit() {
-                first_start -= 1;
-            }
-            if first_start < at - 1
-                && let Some(first) = stem[first_start..at - 1]
-                    .parse::<u32>()
-                    .ok()
-                    .filter(|n| *n > 0)
-                && second > first
-            {
-                episode = first;
-                episode_end = Some(second);
-                start = first_start;
-            }
-        }
-        Some((episode, episode_end, start))
-    }
-
-    /// Cleans the part before the marker into a series title: separators
-    /// trimmed, release-tag tokens dropped, whitespace collapsed.
-    fn clean_title(raw: &str) -> String {
-        let tokens = raw
-            .split([' ', '-', '_', '.', ',', '~'])
-            .filter(|token| !token.is_empty())
-            .filter(|token| !is_noise_token(token))
-            .collect::<Vec<_>>();
-        tokens.join(" ").trim().to_lowercase()
     }
 
     /// Folds a title down for matching: lowercase, every punctuation or

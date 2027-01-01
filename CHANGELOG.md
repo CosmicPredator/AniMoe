@@ -2,6 +2,28 @@
 
 All notable changes to AniMoe are documented here.
 
+## [0.1.2] - 2027-01-02
+
+### Added
+
+- Redesigned media details page with a responsive bento dashboard, centered widescreen content width, plain cover artwork, and animated tab transitions.
+- Optional mpv JSON IPC socket tracking alongside foreground-window detection, with exact playback position, duration and pause state, configurable in Settings and the tracker popover.
+- AniList fallback search when a tracked title matches nothing locally: lists the best candidates with covers and metadata, stores the user's selected title mapping for future sessions, and supports romaji, native, English and synonym matching.
+- Clickable matched-title card in the tracker popup with artwork, format, release status, year, progress and a shortcut to the media details page.
+- Playback title parsing via Anitomy, replacing the previous hand-rolled parser.
+- Privacy policy (`PRIVACY.txt`).
+
+### Changed
+
+- Tracker configuration persists mpv socket settings while remaining compatible with older saved configs.
+- Tracker chips and metadata chips clamp long text instead of overflowing neighboring cards.
+- MSIX packaging uses the fixed AniMoe Store identity and publisher.
+
+### Fixed
+
+- Missing or refused mpv sockets are treated as “mpv not running” instead of logging a poll failure.
+- Long synonyms and tags in media details truncate cleanly within their cards.
+
 ## [0.1.1] - 2027-01-01
 
 Happy New Year! 🎉 Wishing you a bright, healthy and anime-filled year ahead — thank you for using AniMoe.

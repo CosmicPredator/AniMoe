@@ -308,10 +308,10 @@ jobs:
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
           ARCH: ${{ matrix.arch }}
-          MSIX_IDENTITY_NAME: ${{ vars.MSIX_IDENTITY_NAME }}
-          MSIX_PUBLISHER: ${{ vars.MSIX_PUBLISHER }}
-          MSIX_PUBLISHER_DISPLAY_NAME: ${{ vars.MSIX_PUBLISHER_DISPLAY_NAME }}
-          MSIX_DISPLAY_NAME: ${{ vars.MSIX_DISPLAY_NAME }}
+          MSIX_IDENTITY_NAME: 16315CosmicPredator.AniMoe
+          MSIX_PUBLISHER: CN=3095021D-0F70-4143-AAE5-CB755D67D73B
+          MSIX_PUBLISHER_DISPLAY_NAME: Cosmic Predator
+          MSIX_DISPLAY_NAME: AniMoe
         run: |
           python scripts/package-msix.py `
             --version $env:VERSION `

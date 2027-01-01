@@ -14,7 +14,7 @@ if [[ "${GITHUB_REF_TYPE:-}" == "tag" && -n "${GITHUB_REF_NAME:-}" ]]; then
 else
     base="$(git describe --tags --abbrev=0 2>/dev/null || true)"
     if [[ -z "$base" ]]; then
-        base="v0.1.1"
+        base="v0.1.2"
     fi
     sha="$(git rev-parse --short=7 HEAD)"
     release_tag="${base}-${sha}"

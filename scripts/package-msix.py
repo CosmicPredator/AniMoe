@@ -2,15 +2,14 @@
 """Build MSIX packages or an MSIX bundle for Microsoft Store publishing.
 
 Usage:
-  python3 scripts/package-msix.py --version 0.1.0 --arch x64 --binary target/release/animoe.exe --output-dir msix
-  python3 scripts/package-msix.py --version 0.1.0 --arch arm64 --binary target/release/animoe.exe --output-dir msix
-  python3 scripts/package-msix.py --version 0.1.0 --arch bundle --input-dir msix --output-dir dist
+  python3 scripts/package-msix.py --version 0.1.2 --arch x64 --binary target/release/animoe.exe --output-dir msix
+  python3 scripts/package-msix.py --version 0.1.2 --arch arm64 --binary target/release/animoe.exe --output-dir msix
+  python3 scripts/package-msix.py --version 0.1.2 --arch bundle --input-dir msix --output-dir dist
 
-The Store identity values default to the repository's development identity
-and can be overridden with the MSIX_IDENTITY_NAME, MSIX_PUBLISHER,
+The Store identity values default to AniMoe's Partner Center identity and can
+be overridden with the MSIX_IDENTITY_NAME, MSIX_PUBLISHER,
 MSIX_PUBLISHER_DISPLAY_NAME and MSIX_DISPLAY_NAME environment variables (or
-the matching command-line options). Microsoft Store submissions must use the
-Package/Identity values shown in Partner Center.
+the matching command-line options) for local test packaging.
 
 MakeAppx.exe (Windows SDK) is required; pass --makeappx or set MAKEAPPX to
 override auto-discovery.
@@ -29,8 +28,8 @@ ROOT = Path(__file__).resolve().parent.parent
 TEMPLATE = ROOT / "packaging" / "windows" / "msix" / "AppxManifest.xml.in"
 ASSETS = ROOT / "packaging" / "windows" / "msix" / "Assets"
 
-DEFAULT_IDENTITY_NAME = "CosmicPredator.AniMoe"
-DEFAULT_PUBLISHER = "CN=Cosmic Predator"
+DEFAULT_IDENTITY_NAME = "16315CosmicPredator.AniMoe"
+DEFAULT_PUBLISHER = "CN=3095021D-0F70-4143-AAE5-CB755D67D73B"
 DEFAULT_PUBLISHER_DISPLAY_NAME = "Cosmic Predator"
 DEFAULT_DISPLAY_NAME = "AniMoe"
 DEFAULT_DESCRIPTION = "A native desktop client for AniList"
@@ -233,13 +232,12 @@ def main():
     )
     args.display_name = option_or_env(args.display_name, "MSIX_DISPLAY_NAME", DEFAULT_DISPLAY_NAME)
     if args.arch != "bundle" and (
-        args.identity_name == DEFAULT_IDENTITY_NAME
-        or args.publisher == DEFAULT_PUBLISHER
+        args.identity_name != DEFAULT_IDENTITY_NAME
+        or args.publisher != DEFAULT_PUBLISHER
     ):
         print(
-            "note: using the default MSIX identity/publisher; set "
-            "MSIX_IDENTITY_NAME and MSIX_PUBLISHER (or pass --identity-name/"
-            "--publisher) to the values from Partner Center before Store submission",
+            f"note: packaging with non-Store identity {args.identity_name!r} / "
+            f"{args.publisher!r}",
             file=sys.stderr,
         )
 
