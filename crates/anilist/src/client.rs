@@ -787,6 +787,24 @@ impl ListOps for AniList {
 
 #[async_trait::async_trait]
 impl UserOps for AniList {
+    async fn startup(
+        &self,
+        user: crate::model::ids::UserId,
+    ) -> Result<crate::ops::StartupBundle, ApiError> {
+        let variables = serde_json::to_value(crate::queries::startup::StartupVariables {
+            user_id: i64::from(user.get()),
+        })
+        .map_err(|error| ApiError::Config(error.to_string()))?;
+        let response: crate::graph::startup::WireStartupResponse = self
+            .execute(
+                Operation::query("Startup"),
+                crate::queries::startup::STARTUP,
+                Some(variables),
+            )
+            .await?;
+        crate::convert::startup_bundle_from_wire(response)
+    }
+
     async fn viewer(&self) -> Result<crate::model::user::Viewer, ApiError> {
         let response: crate::graph::user::WireUserResponse = self
             .execute(

@@ -50,6 +50,20 @@ pub enum UserRef {
     Name(String),
 }
 
+/// One combined startup response: the viewer plus the first page of every
+/// signed-in surface the shell opens on. Missing blocks stay `None` so a
+/// partial response falls back to that store's individual load.
+#[derive(Clone, Debug)]
+pub struct StartupBundle {
+    pub viewer: Viewer,
+    pub anime: Option<MediaListCollection>,
+    pub manga: Option<MediaListCollection>,
+    pub trending_anime: Option<Vec<Media>>,
+    pub trending_manga: Option<Vec<Media>>,
+    pub notifications: Option<Paged<Vec<Notification>>>,
+    pub activity: Option<Paged<Vec<Activity>>>,
+}
+
 /// Browsing and detail operations (no auth required for public data).
 #[async_trait::async_trait]
 pub trait MediaOps: Send + Sync {
@@ -109,6 +123,9 @@ pub trait ListOps: Send + Sync {
 /// Viewer and profile operations.
 #[async_trait::async_trait]
 pub trait UserOps: Send + Sync {
+    /// One combined request for startup restore: the viewer plus the first
+    /// pages of collections, trending, notifications and the following feed.
+    async fn startup(&self, user: UserId) -> Result<StartupBundle, ApiError>;
     async fn viewer(&self) -> Result<Viewer, ApiError>;
     async fn profile(&self, user: UserRef) -> Result<User, ApiError>;
     /// Returns the new `isFollowing` state after the toggle.

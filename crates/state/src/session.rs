@@ -27,6 +27,7 @@ use tracing as log;
 use crate::AniListApp;
 use crate::io::{Io, blocking, unix_now};
 use crate::network::Network;
+use crate::startup::StartupPrefetch;
 
 /// `app_state.kv` key holding the signed-in user's id as text.
 pub(crate) const ACTIVE_USER_KEY: &str = "auth.active_user";
@@ -125,6 +126,7 @@ enum Restored {
         user: UserId,
         viewer: Viewer,
         expires_at: u64,
+        startup: Box<anilist::StartupBundle>,
     },
     /// Offline fallback: a cached viewer is good enough while the network is
     /// down, and `Network` explains why the app is offline.
@@ -198,6 +200,9 @@ pub struct Session {
     viewer_task: Option<Task<()>>,
     /// The daily expiry watcher; dropping it stops the checks.
     expiry_task: Option<Task<()>>,
+    /// The combined startup response waiting for each store to consume its
+    /// share on `SignedIn`; empty when loading individually.
+    startup: StartupPrefetch,
 }
 
 impl EventEmitter<SessionEvent> for Session {}
@@ -230,6 +235,7 @@ impl Session {
             task: None,
             viewer_task: None,
             expiry_task: None,
+            startup: StartupPrefetch::default(),
         };
         this.restore(cx);
         this
@@ -270,6 +276,36 @@ impl Session {
             SessionState::SignedIn(viewer) => Some(viewer),
             _ => None,
         }
+    }
+
+    /// The prefetched anime/manga collection waiting from the combined
+    /// startup request, if any. Each store consumes its own slot once.
+    pub(crate) fn take_prefetched_collection(
+        &self,
+        kind: crate::library::MediaKind,
+    ) -> Option<anilist::model::list::MediaListCollection> {
+        self.startup.take_collection(kind)
+    }
+
+    pub(crate) fn take_prefetched_notifications(
+        &self,
+    ) -> Option<anilist::model::paging::Paged<Vec<anilist::model::notify::Notification>>> {
+        self.startup.take_notifications()
+    }
+
+    pub(crate) fn take_prefetched_activity(
+        &self,
+    ) -> Option<anilist::model::paging::Paged<Vec<anilist::model::activity::Activity>>> {
+        self.startup.take_activity()
+    }
+
+    pub(crate) fn take_prefetched_trending(
+        &self,
+    ) -> Option<(
+        Vec<anilist::model::media::Media>,
+        Vec<anilist::model::media::Media>,
+    )> {
+        self.startup.take_trending()
     }
 
     /// Rewrites the signed-in viewer in place, as an account-options save
@@ -480,6 +516,7 @@ impl Session {
         self.viewer_task = None;
         self.pending = None;
         let user = self.user.take();
+        self.startup.clear();
         self.clear_credentials(user);
         self.state = SessionState::SignedOut;
         cx.emit(SessionEvent::SignedOut);
@@ -493,6 +530,7 @@ impl Session {
         self.viewer_task = None;
         self.pending = None;
         let user = self.user.take();
+        self.startup.clear();
         self.clear_credentials(user);
         self.state = SessionState::SignedOut;
         cx.emit(SessionEvent::AuthFailed { reason });
@@ -550,6 +588,7 @@ impl Session {
             reason: format!("{error:#}"),
             connectivity: false,
         });
+        self.startup.clear();
         match restored {
             Restored::SignedOut => {
                 self.state = SessionState::SignedOut;
@@ -559,8 +598,10 @@ impl Session {
                 user,
                 viewer,
                 expires_at,
+                startup,
             } => {
                 self.user = Some(user);
+                self.startup.install(*startup);
                 self.finish_signed_in(Box::new(viewer), expires_at, cx);
             }
             Restored::Offline {
@@ -608,6 +649,7 @@ impl Session {
             reason: format!("{error:#}"),
             connectivity: false,
         });
+        self.startup.clear();
         match established {
             Established::SignedIn {
                 user,
@@ -758,8 +800,9 @@ async fn restore_work(
     };
 
     api.token().set(Some(record.access_token.clone()));
-    match api.viewer().await {
-        Ok(viewer) => {
+    match api.startup(user).await {
+        Ok(bundle) => {
+            let viewer = bundle.viewer.clone();
             let now = unix_now();
             if let Err(error) = cache.put_viewer(user, &viewer, now).await {
                 log::warn!(%error, "viewer cache write failed during restore");
@@ -783,6 +826,7 @@ async fn restore_work(
                 user,
                 viewer,
                 expires_at: record.expires_at,
+                startup: Box::new(bundle),
             }
         }
         Err(error) if error.is_auth() => Restored::AuthInvalid {

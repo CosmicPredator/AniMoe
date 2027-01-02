@@ -20,6 +20,7 @@ use gpui::{App, AppContext as _, Context, Entity, Global, Task};
 use crate::AniListApp;
 use crate::io::Io;
 use crate::network::Network;
+use crate::session::Session;
 
 /// How many entries one kind's trending call asks for; the Home shelf shows
 /// a slice of the two answers interleaved.
@@ -46,6 +47,7 @@ pub enum TrendingState {
 pub struct Trending {
     io: Io,
     api: Arc<AniList>,
+    session: Entity<Session>,
     state: TrendingState,
     items: Vec<Media>,
     /// Whether a load ever landed; `ensure` fetches only while it is false
@@ -66,13 +68,14 @@ impl Trending {
         if let Some(installed) = cx.try_global::<Installed>() {
             return installed.0.clone();
         }
-        let (io, api) = {
+        let (io, api, session) = {
             let app = AniListApp::global(cx);
-            (app.io.clone(), app.api.clone())
+            (app.io.clone(), app.api.clone(), app.session.clone())
         };
         let entity = cx.new(|_| Self {
             io,
             api,
+            session,
             state: TrendingState::Loading,
             items: Vec::new(),
             loaded: false,
@@ -135,14 +138,18 @@ impl Trending {
         self.generation += 1;
         let generation = self.generation;
         let api = self.api.clone();
+        let prefetched = self.session.read(cx).take_prefetched_trending();
         self.task = Some(self.io.load(
             async move {
-                let anime = api.trending(anilist::MediaKind::Anime, PER_KIND);
-                let manga = api.trending(anilist::MediaKind::Manga, PER_KIND);
-                let (anime, manga) = futures::future::join(anime, manga).await;
-                Ok::<Fetched, anyhow::Error>(
-                    anime.and_then(|anime| manga.map(|manga| (anime.items, manga.items))),
-                )
+                Ok::<Fetched, anyhow::Error>(match prefetched {
+                    Some((anime, manga)) => Ok((anime, manga)),
+                    None => {
+                        let anime = api.trending(anilist::MediaKind::Anime, PER_KIND);
+                        let manga = api.trending(anilist::MediaKind::Manga, PER_KIND);
+                        let (anime, manga) = futures::future::join(anime, manga).await;
+                        anime.and_then(|anime| manga.map(|manga| (anime.items, manga.items)))
+                    }
+                })
             },
             move |this, result, cx| this.apply_load(generation, result, cx),
             cx,

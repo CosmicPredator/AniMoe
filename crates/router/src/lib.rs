@@ -185,6 +185,8 @@ pub enum Destination {
     Profile(SharedString),
     /// One of the user's lists for anime or manga.
     Library(MediaKind, LibraryTab),
+    /// One of the user's custom lists for anime or manga, by list name.
+    LibraryCustom(MediaKind, SharedString),
     /// The episode/chapter progress page for anime or manga.
     Progress(MediaKind),
     Activity,
@@ -213,7 +215,11 @@ impl Destination {
         (self.in_settings() && other.in_settings())
             || (matches!(
                 (self, other),
-                (Destination::Library(a, _), Destination::Library(b, _)) if a == b
+                (Destination::Library(a, _), Destination::Library(b, _))
+                    | (Destination::Library(a, _), Destination::LibraryCustom(b, _))
+                    | (Destination::LibraryCustom(a, _), Destination::Library(b, _))
+                    | (Destination::LibraryCustom(a, _), Destination::LibraryCustom(b, _))
+                    if a == b
             ))
             // One Explore row serves the page's two kinds: its kind tab does
             // the switching, so both Discover pages light it.

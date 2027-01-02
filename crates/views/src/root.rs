@@ -109,7 +109,7 @@ fn target(destination: &Destination, signed_in: bool) -> Target {
         Destination::SignIn => Target::SignIn,
         Destination::Home if signed_in => Target::Home,
         Destination::Discover(_) if signed_in => Target::Explore,
-        Destination::Library(_, _) if signed_in => Target::Library,
+        Destination::Library(_, _) | Destination::LibraryCustom(..) if signed_in => Target::Library,
         Destination::Media(..) if signed_in => Target::Media,
         Destination::Review(..) if signed_in => Target::Review,
         Destination::Character(_) if signed_in => Target::Character,

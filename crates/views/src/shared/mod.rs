@@ -80,7 +80,7 @@ pub(crate) fn destination_title(destination: &Destination) -> gpui::SharedString
         Destination::Staff(_) => "Staff".into(),
         Destination::Profile(name) if name == "me" => "Profile".into(),
         Destination::Profile(name) => name.clone(),
-        Destination::Library(kind, _) => match kind {
+        Destination::Library(kind, _) | Destination::LibraryCustom(kind, _) => match kind {
             router::MediaKind::Anime => "Anime".into(),
             router::MediaKind::Manga => "Manga".into(),
         },

@@ -2607,112 +2607,327 @@ fn activity_row(activity: &state::Activity) -> Option<(&state::UserSummary, Stri
 // ---------------------------------------------------------------------------
 
 impl MediaView {
-    /// The skeleton a loading page shows, shaped like the sections to come.
+    /// The skeleton a loading page shows, shaped like the bento dashboard to
+    /// come: tab bar strip, then the same rail-and-main cards (or the narrow
+    /// stacked order) with placeholder lines and controls inside the same
+    /// surfaces.
     fn loading_page(&self, content_w: Pixels, cx: &Context<Self>) -> AnyElement {
         let theme = *cx.theme();
         let pad = theme.metrics.pad;
+        let inset = theme.metrics.inset;
         let poster = theme.metrics.poster;
-        let grid = |count: usize| {
+        let gap = pad * 2.;
+        let inner_w = (content_w - pad * 4.).max(px(1.));
+        let surface = bento_surface(&theme);
+
+        let panel = |width: Pixels| {
             div()
-                .grid()
-                .grid_cols(match ui::compact_app(cx) {
-                    true => 1,
-                    false => 2,
-                })
-                .gap_x(pad * 3.)
-                .gap_y(pad)
-                .children((0..count).map(|_| Skeleton::new().w_full().h(theme.text(Text::Small))))
+                .flex()
+                .flex_col()
+                .flex_none()
+                .w(width)
+                .min_w_0()
+                .gap(pad)
+                .p(inset)
+                .rounded(theme.radius)
+                .bg(surface)
+                .border_1()
+                .border_color(theme.border)
         };
-        let character_rows = |count: usize| {
-            let thumb = theme.metrics.control * 2.;
+
+        let cover_card = |width: Pixels, height: Pixels| {
             div()
-                .grid()
-                .grid_cols(match ui::compact_app(cx) {
-                    true => 1,
-                    false => 2,
-                })
-                .gap(pad * 2.)
-                .children((0..count).map(|_| {
+                .flex()
+                .flex_none()
+                .w(width)
+                .h(height)
+                .min_w_0()
+                .rounded(theme.radius)
+                .overflow_hidden()
+                .border_1()
+                .border_color(theme.border)
+                .child(Skeleton::new().w(width).h(height).rounded(theme.radius))
+                .into_any_element()
+        };
+
+        let title_card = |width: Pixels| {
+            let body = (width - inset * 2.).max(px(1.));
+            panel(width)
+                .child(
+                    Skeleton::new()
+                        .w((body * 0.25).min(poster))
+                        .h(theme.text(Text::Tiny)),
+                )
+                .child(
+                    Skeleton::new()
+                        .w((body * 0.65).min(body))
+                        .h(theme.text(Text::Title)),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap(pad / 2.)
+                        .children((0..4).map(|_| {
+                            Skeleton::new()
+                                .w(poster * 0.45)
+                                .h(theme.metrics.control_small)
+                        })),
+                )
+                .child(
+                    Skeleton::new()
+                        .w((body * 0.45).min(body))
+                        .h(theme.text(Text::Small)),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap(pad)
+                        .child(
+                            Skeleton::new()
+                                .w(theme.metrics.control * 5.)
+                                .h(theme.metrics.control),
+                        )
+                        .child(
+                            Skeleton::new()
+                                .w(theme.metrics.control * 6.)
+                                .h(theme.metrics.control),
+                        ),
+                )
+                .into_any_element()
+        };
+
+        let synopsis_card = |width: Pixels| {
+            let body = (width - inset * 2.).max(px(1.));
+            panel(width)
+                .child(
+                    Skeleton::new()
+                        .w((body * 0.3).min(poster))
+                        .h(theme.text(Text::Tiny)),
+                )
+                .children((0..5).map(|index| {
+                    let share = if index == 4 { 0.58 } else { 0.94 };
+                    Skeleton::new().w(body * share).h(theme.text(Text::Small))
+                }))
+                .into_any_element()
+        };
+
+        let tags_card = |width: Pixels| {
+            let body = (width - inset * 2.).max(px(1.));
+            let chip_w = (body / 3.6).max(px(28.));
+            panel(width)
+                .child(
+                    Skeleton::new()
+                        .w((body * 0.22).min(poster))
+                        .h(theme.text(Text::Tiny)),
+                )
+                .children((0..2).map(|_| {
+                    div().flex().gap(pad / 2.).children(
+                        (0..3).map(|_| Skeleton::new().w(chip_w).h(theme.metrics.control_small)),
+                    )
+                }))
+                .into_any_element()
+        };
+
+        let details_card = |width: Pixels| {
+            let body = (width - inset * 2.).max(px(1.));
+            let label_w = (body * 0.3).max(px(36.)).min(body);
+            let value_w = (body * 0.4).max(px(48.)).min(body);
+            panel(width)
+                .child(
+                    Skeleton::new()
+                        .w((body * 0.22).min(poster))
+                        .h(theme.text(Text::Tiny)),
+                )
+                .children((0..6).map(|_| {
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .w_full()
+                        .gap(pad)
+                        .child(Skeleton::new().w(label_w).h(theme.text(Text::Tiny)))
+                        .child(Skeleton::new().w(value_w).h(theme.text(Text::Tiny)))
+                }))
+                .into_any_element()
+        };
+
+        let links_card = |width: Pixels| {
+            let body = (width - inset * 2.).max(px(1.));
+            panel(width)
+                .child(
+                    Skeleton::new()
+                        .w((body * 0.28).min(poster))
+                        .h(theme.text(Text::Tiny)),
+                )
+                .children((0..2).map(|_| {
                     div()
                         .flex()
                         .items_center()
                         .gap(pad)
-                        .p(pad)
-                        .rounded(theme.radius)
-                        .bg(theme.muted)
-                        .child(Skeleton::new().size(thumb))
                         .child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .flex_1()
-                                .min_w_0()
-                                .gap(pad / 2.)
-                                .child(Skeleton::new().w(poster).h(theme.text(Text::Small)))
-                                .child(Skeleton::new().w(poster / 2.).h(theme.text(Text::Tiny))),
+                            Skeleton::new()
+                                .w(theme.metrics.control_small)
+                                .h(theme.metrics.control_small),
+                        )
+                        .child(
+                            Skeleton::new()
+                                .w((body * 0.55).min(body))
+                                .h(theme.text(Text::Small)),
                         )
                 }))
+                .into_any_element()
         };
+
+        let titles_card = |width: Pixels| {
+            let body = (width - inset * 2.).max(px(1.));
+            panel(width)
+                .child(
+                    Skeleton::new()
+                        .w((body * 0.22).min(poster))
+                        .h(theme.text(Text::Tiny)),
+                )
+                .children((0..3).map(|_| {
+                    div()
+                        .flex()
+                        .flex_col()
+                        .min_w_0()
+                        .gap(pad / 4.)
+                        .child(
+                            Skeleton::new()
+                                .w((body * 0.25).min(body))
+                                .h(theme.text(Text::Tiny)),
+                        )
+                        .child(
+                            Skeleton::new()
+                                .w((body * 0.72).min(body))
+                                .h(theme.text(Text::Small)),
+                        )
+                }))
+                .into_any_element()
+        };
+
+        let grid: AnyElement = if content_w >= BENTO_WIDE_WIDTH {
+            let rail_w = (inner_w * BENTO_RIGHT_SHARE)
+                .min(px(350.))
+                .max(px(220.))
+                .min(inner_w);
+            let main_w = (inner_w - gap - rail_w).max(px(1.));
+            let synopsis_w = (main_w * 0.6).max(px(200.)).min(main_w);
+            let details_w = (main_w - synopsis_w - gap).max(px(180.));
+            let cover_h = rail_w * POSTER_RATIO;
+
+            let left_column = div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w_0()
+                .gap(gap)
+                .child(synopsis_card(synopsis_w))
+                .child(tags_card(synopsis_w));
+            let right_column = div()
+                .flex()
+                .flex_col()
+                .w(details_w)
+                .flex_none()
+                .min_w_0()
+                .gap(gap)
+                .child(details_card(details_w))
+                .child(links_card(details_w));
+            let row2 = div()
+                .flex()
+                .items_start()
+                .w_full()
+                .min_w_0()
+                .gap(gap)
+                .child(left_column)
+                .child(right_column);
+            let main = div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w_0()
+                .gap(gap)
+                .child(title_card(main_w))
+                .child(row2);
+            let rail = div()
+                .flex()
+                .flex_col()
+                .w(rail_w)
+                .flex_none()
+                .min_h_0()
+                .gap(gap)
+                .child(cover_card(rail_w, cover_h))
+                .child(titles_card(rail_w));
+            div()
+                .flex()
+                .items_start()
+                .w_full()
+                .min_w_0()
+                .gap(gap)
+                .child(rail)
+                .child(main)
+                .into_any_element()
+        } else {
+            let cover_w = (poster * 2.).min(inner_w);
+            let cover_h = cover_w * POSTER_RATIO;
+            div()
+                .flex()
+                .flex_col()
+                .w_full()
+                .min_w_0()
+                .gap(gap)
+                .child(title_card(inner_w))
+                .child(
+                    div()
+                        .flex()
+                        .w_full()
+                        .justify_center()
+                        .child(cover_card(cover_w, cover_h)),
+                )
+                .child(synopsis_card(inner_w))
+                .child(tags_card(inner_w))
+                .child(details_card(inner_w))
+                .child(links_card(inner_w))
+                .child(titles_card(inner_w))
+                .into_any_element()
+        };
+
+        let tabs = Skeleton::new()
+            .w(poster * 3.)
+            .max_w(relative(1.))
+            .h(theme.metrics.control);
         div()
             .flex()
             .flex_1()
             .min_h_0()
             .w_full()
             .child(
-                Scroller::new("media-scroll", &self.bar).child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .w(content_w)
-                        .min_w_0()
-                        .pb(pad * 4.)
-                        .gap(pad * 2.)
-                        .child(
-                            Skeleton::new()
-                                .w_full()
-                                .h(theme.metrics.banner_height)
-                                .rounded(theme.radius),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .items_start()
-                                .px(pad * 2.)
-                                .pt(pad)
-                                .gap(pad * 2.)
-                                .child(Skeleton::new().w(poster).h(poster * POSTER_RATIO))
-                                .child(
-                                    div()
-                                        .flex()
-                                        .flex_col()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .gap(pad)
-                                        .child(
-                                            Skeleton::new()
-                                                .w(theme.metrics.poster * 2.5)
-                                                .h(theme.text(Text::Title)),
-                                        )
-                                        .child(
-                                            Skeleton::new()
-                                                .w(theme.metrics.poster * 2.)
-                                                .h(theme.text(Text::Small)),
-                                        )
-                                        .child(
-                                            Skeleton::new()
-                                                .w(theme.metrics.poster * 1.5)
-                                                .h(theme.text(Text::Small)),
-                                        ),
-                                ),
-                        )
-                        .child(
-                            div()
-                                .px(pad * 2.)
-                                .child(Skeleton::new().w_full().h(theme.metrics.control)),
-                        )
-                        .child(grid(10))
-                        .child(character_rows(4)),
-                ),
+                Scroller::new("media-scroll", &self.bar)
+                    .hold()
+                    .fade_scrolled(theme.metrics.inset)
+                    .fade_remaining(theme.metrics.inset)
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .w(content_w)
+                            .min_w_0()
+                            .pb(pad * 4.)
+                            .gap(gap)
+                            .child(div().flex().px(pad * 2.).w_full().flex_none().child(tabs))
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .w_full()
+                                    .min_w_0()
+                                    .gap(gap)
+                                    .child(div().px(pad * 2.).w_full().child(grid)),
+                            ),
+                    ),
             )
             .into_any_element()
     }

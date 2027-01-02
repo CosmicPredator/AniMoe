@@ -523,19 +523,33 @@ fn apply_custom_lists(lists: &mut Vec<CustomListRef>, names: &[String]) {
 // Derived data
 // ---------------------------------------------------------------------------
 
+/// One list in the library page: an AniList status list or one of the
+/// viewer's custom lists.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum LibraryList {
+    Status(MediaListStatus),
+    Custom(String),
+}
+
 /// A collection flattened into one deduplicated entry list plus per-status
-/// index buckets. Pure data: derivable from a wire collection on any
-/// thread, and gpui-free to test.
+/// and per-custom-list index buckets. Pure data: derivable from a wire
+/// collection on any thread, and gpui-free to test.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct LibraryData {
     entries: Vec<MediaListEntry>,
     by_status: HashMap<MediaListStatus, Vec<usize>>,
+    /// Entries on each custom list, keyed by list name.
+    by_custom: HashMap<String, Vec<usize>>,
+    /// Custom list names seen in the collection, in first-seen order.
+    custom_lists: Vec<String>,
     /// The offline filter the shown buckets were built under.
     filter: LibraryFilter,
     /// The search query the shown buckets were built under; empty for none.
     search: String,
     /// The `by_status` buckets narrowed to the entries the filter and search admit.
     shown_by_status: HashMap<MediaListStatus, Vec<usize>>,
+    /// The `by_custom` buckets narrowed to the entries the filter and search admit.
+    shown_by_custom: HashMap<String, Vec<usize>>,
     /// Every entry the filter and search admit, whatever its status.
     shown_all: Vec<usize>,
 }
@@ -549,33 +563,85 @@ enum DedupeKey {
 }
 
 impl LibraryData {
-    /// Flattens a collection: status lists only (custom lists are skipped;
-    /// split-completed lists are kept), deduplicated by entry id — or media
-    /// id for entries the server has not numbered yet — in collection
-    /// order. `Unknown`-status entries live in the All bucket only.
+    /// Flattens a collection: status lists first (split-completed duplicates
+    /// collapse into the status list), then any entries that exist only in a
+    /// custom list, deduplicated by entry id — or media id for entries the
+    /// server has not numbered yet. Custom list membership is merged from the
+    /// custom-list groups onto those canonical entries so filtering and the
+    /// custom-list tabs read one consistent entry. `Unknown`-status entries
+    /// live in the All bucket only.
     ///
     /// The derivation itself is unsorted; the [`Library`] entity applies its
     /// presentation sort right after a load (and after every mutation), so
     /// the accessors a view reads are always in the entity's sort.
     pub fn from_collection(collection: MediaListCollection) -> Self {
-        let mut entries = Vec::new();
-        let mut seen = HashSet::new();
+        let mut entries: Vec<MediaListEntry> = Vec::new();
+        let mut seen: HashMap<DedupeKey, usize> = HashMap::new();
+        let mut custom_lists: Vec<String> = Vec::new();
+        let key_of = |entry: &MediaListEntry| match entry.id {
+            Some(id) => DedupeKey::Id(id),
+            None => DedupeKey::Media(entry.media_id),
+        };
         for list in &collection.lists {
             if list.is_custom_list {
                 continue;
             }
             for entry in &list.entries {
-                let key = match entry.id {
-                    Some(id) => DedupeKey::Id(id),
-                    None => DedupeKey::Media(entry.media_id),
-                };
-                if seen.insert(key) {
+                let key = key_of(entry);
+                if let std::collections::hash_map::Entry::Vacant(slot) = seen.entry(key) {
+                    slot.insert(entries.len());
                     entries.push(entry.clone());
+                }
+            }
+        }
+        for list in &collection.lists {
+            if !list.is_custom_list {
+                continue;
+            }
+            let name = list
+                .name
+                .as_deref()
+                .map(str::trim)
+                .filter(|name| !name.is_empty());
+            if let Some(name) = name
+                && !custom_lists.iter().any(|known| known == name)
+            {
+                custom_lists.push(name.to_owned());
+            }
+            for entry in &list.entries {
+                let key = key_of(entry);
+                let index = match seen.get(&key) {
+                    Some(index) => *index,
+                    None => {
+                        let index = entries.len();
+                        seen.insert(key, index);
+                        entries.push(entry.clone());
+                        index
+                    }
+                };
+                let Some(name) = name else {
+                    continue;
+                };
+                let lists = &mut entries[index].custom_lists;
+                match lists.iter_mut().find(|list| list.name == name) {
+                    Some(list) => list.enabled = true,
+                    None => lists.push(CustomListRef {
+                        name: name.to_owned(),
+                        enabled: true,
+                    }),
+                }
+            }
+        }
+        for entry in &entries {
+            for list in &entry.custom_lists {
+                if !list.name.is_empty() && !custom_lists.iter().any(|known| known == &list.name) {
+                    custom_lists.push(list.name.clone());
                 }
             }
         }
         let mut data = Self {
             entries,
+            custom_lists,
             ..Self::default()
         };
         data.reindex();
@@ -597,7 +663,9 @@ impl LibraryData {
     /// statuses or change what the filter admits.
     fn reindex(&mut self) {
         self.by_status = HashMap::new();
+        self.by_custom = HashMap::new();
         self.shown_by_status = HashMap::new();
+        self.shown_by_custom = HashMap::new();
         self.shown_all = Vec::new();
         for (index, entry) in self.entries.iter().enumerate() {
             let shown = self.filter.matches(entry) && matches_search(&self.search, entry);
@@ -606,6 +674,18 @@ impl LibraryData {
                 if shown {
                     self.shown_by_status
                         .entry(entry.status)
+                        .or_default()
+                        .push(index);
+                }
+            }
+            for list in entry.custom_lists.iter().filter(|list| list.enabled) {
+                self.by_custom
+                    .entry(list.name.clone())
+                    .or_default()
+                    .push(index);
+                if shown {
+                    self.shown_by_custom
+                        .entry(list.name.clone())
                         .or_default()
                         .push(index);
                 }
@@ -676,6 +756,54 @@ impl LibraryData {
                 .and_then(|&entry| self.entries.get(entry)),
             None => self.entries.get(index),
         }
+    }
+
+    /// How many entries one list bucket holds, filtered or unfiltered.
+    fn bucket(&self, list: &LibraryList) -> Option<&Vec<usize>> {
+        match list {
+            LibraryList::Status(status) if *status != MediaListStatus::Unknown => {
+                self.by_status.get(status)
+            }
+            LibraryList::Status(_) => None,
+            LibraryList::Custom(name) => self.by_custom.get(name),
+        }
+    }
+
+    fn shown_bucket(&self, list: &LibraryList) -> Option<&Vec<usize>> {
+        match list {
+            LibraryList::Status(status) if *status != MediaListStatus::Unknown => {
+                self.shown_by_status.get(status)
+            }
+            LibraryList::Status(_) => None,
+            LibraryList::Custom(name) => self.shown_by_custom.get(name),
+        }
+    }
+
+    /// How many entries a status or custom list holds.
+    pub fn len_in(&self, list: &LibraryList) -> usize {
+        self.bucket(list).map_or(0, Vec::len)
+    }
+
+    /// How many filtered entries a status or custom list shows.
+    pub fn shown_len_in(&self, list: &LibraryList) -> usize {
+        self.shown_bucket(list).map_or(0, Vec::len)
+    }
+
+    /// The entry at `index` of a status or custom list bucket, or `None`.
+    pub fn entry_at_in(&self, list: &LibraryList, index: usize) -> Option<&MediaListEntry> {
+        let slot = *self.bucket(list)?.get(index)?;
+        self.entries.get(slot)
+    }
+
+    /// The shown entry at `index` of a status or custom list bucket, or `None`.
+    pub fn shown_entry_at_in(&self, list: &LibraryList, index: usize) -> Option<&MediaListEntry> {
+        let slot = *self.shown_bucket(list)?.get(index)?;
+        self.entries.get(slot)
+    }
+
+    /// Custom list names seen in the collection, in first-seen order.
+    pub fn custom_list_names(&self) -> &[String] {
+        &self.custom_lists
     }
 
     /// The entry for one media item, whatever its status.
@@ -778,19 +906,30 @@ const COLLECTION_MAX_CHUNKS: u32 = 40;
 /// Loads every chunk of a user's collection in order and merges them into one
 /// collection. A chunk answering `hasNextChunk: false` ends the load; a list
 /// that runs past [`COLLECTION_MAX_CHUNKS`] is an error, never a partial list.
-pub(crate) async fn fetch_collection(
+/// Fetches the rest of a collection, optionally starting from the first
+/// chunk the combined startup request already delivered.
+pub(crate) async fn fetch_collection_from(
     api: &anilist::AniList,
     user: UserRef,
     kind: MediaKind,
+    first: Option<MediaListCollection>,
 ) -> Result<MediaListCollection, ApiError> {
-    let mut merged = MediaListCollection {
-        lists: Vec::new(),
-        has_next_chunk: false,
+    let (mut merged, start_chunk) = match first {
+        Some(first) if !first.has_next_chunk => return Ok(first),
+        Some(first) => (first, 2),
+        None => (
+            MediaListCollection {
+                lists: Vec::new(),
+                has_next_chunk: false,
+            },
+            1,
+        ),
     };
-    for chunk in 1..=COLLECTION_MAX_CHUNKS {
+    for chunk in start_chunk..=COLLECTION_MAX_CHUNKS {
         let page = api.collection_chunk(user.clone(), kind, chunk).await?;
         merge_chunk(&mut merged.lists, page.lists);
         if !page.has_next_chunk {
+            merged.has_next_chunk = false;
             return Ok(merged);
         }
     }
@@ -921,6 +1060,7 @@ impl Library {
             return;
         };
         let user = UserRef::Name(viewer.user.name.clone());
+        let prefetched = self.session.read(cx).take_prefetched_collection(self.kind);
         self.generation += 1;
         let generation = self.generation;
         let api = self.api.clone();
@@ -930,7 +1070,7 @@ impl Library {
             // step can hand it to `crate::blamed` for the network verdict.
             async move {
                 Ok::<Result<MediaListCollection, ApiError>, anyhow::Error>(
-                    fetch_collection(&api, user, kind).await,
+                    fetch_collection_from(&api, user, kind, prefetched).await,
                 )
             },
             move |this, result, cx| this.apply_load(generation, result, cx),
@@ -1039,6 +1179,31 @@ impl Library {
         self.data.as_ref()?.shown_entry_at(status, index)
     }
 
+    /// How many entries a status or custom list bucket holds, unfiltered.
+    pub fn len_in(&self, list: &LibraryList) -> usize {
+        self.data.as_ref().map_or(0, |data| data.len_in(list))
+    }
+
+    /// How many entries a status or custom list bucket holds, unfiltered.
+    pub fn count_in(&self, list: &LibraryList) -> usize {
+        self.len_in(list)
+    }
+
+    /// The entry at `index` of a status or custom list bucket.
+    pub fn entry_at_in(&self, list: &LibraryList, index: usize) -> Option<&MediaListEntry> {
+        self.data.as_ref()?.entry_at_in(list, index)
+    }
+
+    /// How many filtered entries a status or custom list bucket shows.
+    pub fn shown_len_in(&self, list: &LibraryList) -> usize {
+        self.data.as_ref().map_or(0, |data| data.shown_len_in(list))
+    }
+
+    /// The shown entry at `index` of a status or custom list bucket.
+    pub fn shown_entry_at_in(&self, list: &LibraryList, index: usize) -> Option<&MediaListEntry> {
+        self.data.as_ref()?.shown_entry_at_in(list, index)
+    }
+
     /// The offline filter in force.
     pub fn filter(&self) -> &LibraryFilter {
         &self.filter
@@ -1085,13 +1250,21 @@ impl Library {
     /// The names of the viewer's custom lists for this library's kind, in the
     /// order AniList lists them. Empty while no viewer is signed in.
     pub fn custom_list_names(&self, cx: &App) -> Vec<String> {
-        let Some(viewer) = self.session.read(cx).viewer() else {
-            return Vec::new();
+        let mut names = match self.session.read(cx).viewer() {
+            Some(viewer) => match self.kind {
+                MediaKind::Anime => viewer.options.anime_custom_lists.clone(),
+                MediaKind::Manga => viewer.options.manga_custom_lists.clone(),
+            },
+            None => Vec::new(),
         };
-        match self.kind {
-            MediaKind::Anime => viewer.options.anime_custom_lists.clone(),
-            MediaKind::Manga => viewer.options.manga_custom_lists.clone(),
+        if let Some(data) = self.data.as_ref() {
+            for name in data.custom_list_names() {
+                if !names.iter().any(|known| known == name) {
+                    names.push(name.clone());
+                }
+            }
         }
+        names
     }
 
     // ------------------------------------------------------ presentation

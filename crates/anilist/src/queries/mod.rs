@@ -10,4 +10,5 @@ pub(crate) mod list;
 pub(crate) mod media;
 pub(crate) mod notify;
 pub(crate) mod people;
+pub(crate) mod startup;
 pub(crate) mod user;

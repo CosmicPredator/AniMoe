@@ -596,11 +596,13 @@ impl Notifications {
         self.generation += 1;
         let generation = self.generation;
         let api = self.api.clone();
+        let prefetched = self.session.read(cx).take_prefetched_notifications();
         self.task = Some(self.io.load(
             async move {
-                Ok::<Result<Paged<Vec<Notification>>, ApiError>, anyhow::Error>(
-                    api.notifications(PAGE).await,
-                )
+                Ok::<Result<Paged<Vec<Notification>>, ApiError>, anyhow::Error>(match prefetched {
+                    Some(page) => Ok(page),
+                    None => api.notifications(PAGE).await,
+                })
             },
             move |this, result, cx| this.apply_load(generation, result, cx),
             cx,

@@ -467,6 +467,10 @@ impl ActivityFeed {
         };
         let io = self.io.clone();
         let api = self.api.clone();
+        let prefetched = match scope {
+            ActivityScope::Following => self.session.read(cx).take_prefetched_activity(),
+            ActivityScope::Own | ActivityScope::Global => None,
+        };
         let slot = self.slot_mut(scope);
         slot.task = None;
         slot.generation += 1;
@@ -480,11 +484,14 @@ impl ActivityFeed {
         }
         slot.task = Some(io.load(
             async move {
-                Ok::<Result<Paged<Vec<Activity>>, ApiError>, anyhow::Error>(match scope {
-                    ActivityScope::Own => api.user_feed(user, PAGE).await,
-                    scope @ (ActivityScope::Following | ActivityScope::Global) => {
-                        api.scoped_feed(scope.is_following(), PAGE).await
-                    }
+                Ok::<Result<Paged<Vec<Activity>>, ApiError>, anyhow::Error>(match prefetched {
+                    Some(page) => Ok(page),
+                    None => match scope {
+                        ActivityScope::Own => api.user_feed(user, PAGE).await,
+                        scope @ (ActivityScope::Following | ActivityScope::Global) => {
+                            api.scoped_feed(scope.is_following(), PAGE).await
+                        }
+                    },
                 })
             },
             move |this, result, cx| this.apply_load(scope, generation, result, cx),

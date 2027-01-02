@@ -1489,3 +1489,56 @@ pub(crate) fn notification_from_wire(wire: WireNotificationHeader) -> Notificati
         payload: NotificationPayload::Unknown,
     }
 }
+
+// ---------------------------------------------------------------------------
+// Combined startup
+// ---------------------------------------------------------------------------
+
+/// Converts the combined startup response. The viewer is required (restore
+/// cannot sign in without it); every other block degrades to `None` so the
+/// owning store falls back to its individual query on a partial answer.
+pub(crate) fn startup_bundle_from_wire(
+    wire: crate::graph::startup::WireStartupResponse,
+) -> Result<crate::ops::StartupBundle, ApiError> {
+    let viewer = wire
+        .viewer
+        .map(viewer_from_wire)
+        .ok_or(ApiError::NotFound)?;
+    let anime = wire
+        .anime_collection
+        .map(|collection| collection_from_wire(collection, MediaKind::Anime));
+    let manga = wire
+        .manga_collection
+        .map(|collection| collection_from_wire(collection, MediaKind::Manga));
+    let trending_anime = wire
+        .trending_anime
+        .and_then(|block| paged_media(block, Page::new(1, 5)).ok())
+        .map(|page| page.items);
+    let trending_manga = wire
+        .trending_manga
+        .and_then(|block| paged_media(block, Page::new(1, 5)).ok())
+        .map(|page| page.items);
+    let notifications = wire.notifications.and_then(|block| {
+        notification_page(
+            crate::graph::notify::WireNotificationPage { page: Some(block) },
+            Page::new(1, 20),
+        )
+        .ok()
+    });
+    let activity = wire.activity.and_then(|block| {
+        activity_page(
+            crate::graph::activity::WireActivityPage { page: Some(block) },
+            Page::new(1, 20),
+        )
+        .ok()
+    });
+    Ok(crate::ops::StartupBundle {
+        viewer,
+        anime,
+        manga,
+        trending_anime,
+        trending_manga,
+        notifications,
+        activity,
+    })
+}

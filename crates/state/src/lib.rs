@@ -38,6 +38,7 @@ mod search;
 mod session;
 mod staff_details;
 mod start_page;
+mod startup;
 mod storage_info;
 mod tracker;
 mod tray;
@@ -56,9 +57,9 @@ pub use io::Io;
 // model types flow through `state` (see the dependency-matrix record in
 // docs/architecture.md §16).
 pub use library::{
-    EntryEdit, FuzzyDate, Library, LibraryData, LibraryEvent, LibrarySort, LibraryState,
-    LibraryViewMode, MediaId, MediaKind, MediaListEntry, MediaListStatus, Patch, SaveFailure,
-    Score, SortOrder, compare,
+    EntryEdit, FuzzyDate, Library, LibraryData, LibraryEvent, LibraryList, LibrarySort,
+    LibraryState, LibraryViewMode, MediaId, MediaKind, MediaListEntry, MediaListStatus, Patch,
+    SaveFailure, Score, SortOrder, compare,
 };
 pub use library_filter::{
     COUNTRIES, FORMATS, FilterOptions, Flag, LibraryFilter, MEDIA_STATUSES, MediaFormat,

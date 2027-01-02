@@ -22,8 +22,8 @@ use gpui::{
 use input::{LIBRARY_CONTEXT, NextLibraryStatus, PreviousLibraryStatus, ToggleLibraryView};
 use router::{Destination, LibraryTab, MediaKind, navigate};
 use state::{
-    EntryEdit, Library, LibraryEvent, LibraryFilter, LibrarySort, LibraryState, LibraryViewMode,
-    Media, MediaId, MediaListEntry, MediaListStatus, Network, Session, SortOrder,
+    EntryEdit, Library, LibraryEvent, LibraryFilter, LibraryList, LibrarySort, LibraryState,
+    LibraryViewMode, Media, MediaId, MediaListEntry, MediaListStatus, Network, Session, SortOrder,
 };
 use ui::{
     ActiveTheme as _, Artwork, Button, Cell, ColumnSpec, Deck, Input, LEADING, Label, Menu,
@@ -56,6 +56,37 @@ fn filter_of(tab: LibraryTab) -> MediaListStatus {
         LibraryTab::Paused => MediaListStatus::Paused,
         LibraryTab::Dropped => MediaListStatus::Dropped,
         LibraryTab::Repeating => MediaListStatus::Repeating,
+    }
+}
+
+/// Which list the library page is showing: one of the six status tabs or one
+/// of the viewer's custom lists.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum LibrarySelection {
+    Status(LibraryTab),
+    Custom(SharedString),
+}
+
+impl LibrarySelection {
+    fn list(&self) -> LibraryList {
+        match self {
+            Self::Status(tab) => LibraryList::Status(filter_of(*tab)),
+            Self::Custom(name) => LibraryList::Custom(name.to_string()),
+        }
+    }
+
+    fn name(&self, kind: MediaKind) -> SharedString {
+        match self {
+            Self::Status(tab) => SharedString::from(tab.name_on(kind)),
+            Self::Custom(name) => name.clone(),
+        }
+    }
+
+    fn destination(&self, kind: MediaKind) -> Destination {
+        match self {
+            Self::Status(tab) => Destination::Library(kind, *tab),
+            Self::Custom(name) => Destination::LibraryCustom(kind, name.clone()),
+        }
     }
 }
 
@@ -168,14 +199,14 @@ fn sort_of(field: Column) -> LibrarySort {
 struct LibrarySource {
     library: Entity<Library>,
     kind: MediaKind,
-    status: MediaListStatus,
+    list: LibraryList,
     toasts: Entity<ToastStack>,
 }
 
 impl LibrarySource {
     /// The entry a source row shows, or `None` out of range.
     fn entry<'a>(&self, row: usize, cx: &'a App) -> Option<&'a MediaListEntry> {
-        self.library.read(cx).shown_entry_at(Some(self.status), row)
+        self.library.read(cx).shown_entry_at_in(&self.list, row)
     }
 
     /// The title text of a row, for the title cell and the row's name.
@@ -195,7 +226,7 @@ impl TableSource for LibrarySource {
     }
 
     fn rows(&self, cx: &App) -> usize {
-        self.library.read(cx).shown_len(Some(self.status))
+        self.library.read(cx).shown_len_in(&self.list)
     }
 
     fn is_loading(&self, cx: &App) -> bool {
@@ -311,8 +342,8 @@ impl TableSource for LibrarySource {
     fn compare(&self, field: Column, a: usize, b: usize, cx: &App) -> Ordering {
         let library = self.library.read(cx);
         match (
-            library.shown_entry_at(Some(self.status), a),
-            library.shown_entry_at(Some(self.status), b),
+            library.shown_entry_at_in(&self.list, a),
+            library.shown_entry_at_in(&self.list, b),
         ) {
             (Some(a), Some(b)) => state::compare(sort_of(field), SortOrder::Ascending, a, b),
             // A row out of range keeps its index order, like the default.
@@ -423,8 +454,9 @@ pub struct LibraryView {
     library: Entity<Library>,
     toasts: Entity<ToastStack>,
     kind: MediaKind,
-    /// The status tab the page shows, kept in step with the destination.
-    tab: LibraryTab,
+    /// The status tab or custom list the page shows, kept in step with the
+    /// destination.
+    selection: LibrarySelection,
     popovers: Popovers,
     grid_bar: Entity<Scrollbar>,
     table_bar: Entity<Scrollbar>,
@@ -463,11 +495,11 @@ impl LibraryView {
                 .compact()
         });
 
-        let tab = LibraryTab::Current;
+        let selection = LibrarySelection::Status(LibraryTab::Current);
         let source = LibrarySource {
             library: library.clone(),
             kind,
-            status: filter_of(tab),
+            list: selection.list(),
             toasts: toasts.clone(),
         };
         let initial_width = cx.theme().metrics.page;
@@ -554,7 +586,7 @@ impl LibraryView {
             library,
             toasts,
             kind,
-            tab,
+            selection,
             popovers: Popovers::default(),
             grid_bar,
             table_bar,
@@ -598,9 +630,9 @@ impl LibraryView {
         ))
     }
 
-    /// The wire filter of the tab on screen.
-    fn status_filter(&self) -> MediaListStatus {
-        filter_of(self.tab)
+    /// The list bucket on screen.
+    fn current_list(&self) -> LibraryList {
+        self.selection.list()
     }
 
     /// The media id of the table's displayed row, or `None` out of range.
@@ -608,7 +640,7 @@ impl LibraryView {
         let row = self.table.read(cx).delegate().row(display);
         self.library
             .read(cx)
-            .shown_entry_at(Some(self.status_filter()), row)
+            .shown_entry_at_in(&self.current_list(), row)
             .map(|entry| entry.media_id)
     }
 
@@ -620,16 +652,20 @@ impl LibraryView {
     /// returns the scroll to the top like a fresh page. A tab change lays the
     /// table out again for its new filter and columns.
     pub fn show(&mut self, destination: &Destination, cx: &mut Context<Self>) {
-        let Destination::Library(kind, tab) = destination else {
-            return;
+        let (kind, selection) = match destination {
+            Destination::Library(kind, tab) => (*kind, LibrarySelection::Status(*tab)),
+            Destination::LibraryCustom(kind, name) => {
+                (*kind, LibrarySelection::Custom(name.clone()))
+            }
+            _ => return,
         };
-        let library = Library::for_kind(cx, state_kind(*kind));
+        let library = Library::for_kind(cx, state_kind(kind));
         let fresh = library != self.library;
-        self.kind = *kind;
+        self.kind = kind;
         self.library = library;
         self.sync_search_input(cx);
-        if self.tab != *tab || fresh {
-            self.tab = *tab;
+        if self.selection != selection || fresh {
+            self.selection = selection;
             self.sync_table(cx);
         }
         if fresh {
@@ -780,15 +816,28 @@ impl LibraryView {
     /// Walks one tab over, wrapping at the ends, and lands there through the
     /// router so the history records it like a click on the sub-nav does.
     fn step_tab(&mut self, step: isize, cx: &mut Context<Self>) {
-        let count = LibraryTab::ALL.len();
-        let index = LibraryTab::ALL
+        let mut order: Vec<LibrarySelection> = LibraryTab::ALL
+            .into_iter()
+            .map(LibrarySelection::Status)
+            .collect();
+        let custom = self.library.read(cx).custom_list_names(cx);
+        order.extend(
+            custom
+                .into_iter()
+                .map(|name| LibrarySelection::Custom(SharedString::from(name))),
+        );
+        let count = order.len();
+        if count == 0 {
+            return;
+        }
+        let index = order
             .iter()
-            .position(|tab| *tab == self.tab)
+            .position(|selection| *selection == self.selection)
             .unwrap_or(0) as isize;
         let next = (index + step).rem_euclid(count as isize) as usize;
-        let tab = LibraryTab::ALL[next];
-        if self.tab != tab {
-            navigate(Destination::Library(self.kind, tab), cx);
+        let selection = order[next].clone();
+        if self.selection != selection {
+            navigate(selection.destination(self.kind), cx);
         }
     }
 
@@ -827,7 +876,7 @@ impl LibraryView {
     /// when they differ, so a header click never loops back into the library.
     /// A kind swap re-points the source at that kind's entity first.
     fn sync_table(&mut self, cx: &mut Context<Self>) {
-        let status = self.status_filter();
+        let list = self.current_list();
         let library = self.library.clone();
         let kind = self.kind;
         let sorting = {
@@ -841,7 +890,7 @@ impl LibraryView {
             let source = table.delegate_mut().source_mut();
             source.library = library;
             source.kind = kind;
-            source.status = status;
+            source.list = list;
             if table.delegate().sorting().as_ref() != Some(&sorting) {
                 table.delegate_mut().set_sorting(Some(sorting), cx);
             }
@@ -885,31 +934,52 @@ impl LibraryView {
             let library = self.library.read(cx);
             (library.sort(), library.view(), library.is_loading())
         };
-        let status = self.status_filter();
-
         let title = match self.kind {
             MediaKind::Anime => "Anime",
             MediaKind::Manga => "Manga",
         };
         let status_label = format!(
             "{} · {}",
-            self.tab.name_on(self.kind),
-            self.library.read(cx).count(status)
+            self.selection.name(self.kind),
+            self.library.read(cx).count_in(&self.current_list())
         );
         let status_menu = {
-            let current = self.tab;
+            let current = self.selection.clone();
             let kind = self.kind;
             let library = self.library.read(cx);
-            let items = LibraryTab::ALL.into_iter().enumerate().map(|(index, tab)| {
-                let count = library.count(filter_of(tab));
-                let name = tab.name_on(kind);
-                let label = format!("{name} · {count}");
-                MenuItem::new(("library-status", index), label)
-                    .checked(tab == current)
-                    .on_click(cx.listener(move |_, _, _, cx| {
-                        navigate(Destination::Library(kind, tab), cx);
-                    }))
-            });
+            let custom_names = library.custom_list_names(cx);
+            let mut items: Vec<MenuItem> = LibraryTab::ALL
+                .into_iter()
+                .enumerate()
+                .map(|(index, tab)| {
+                    let count = library.count(filter_of(tab));
+                    let name = tab.name_on(kind);
+                    let label = format!("{name} · {count}");
+                    let selection = LibrarySelection::Status(tab);
+                    let checked = selection == current;
+                    MenuItem::new(("library-status", index), label)
+                        .checked(checked)
+                        .on_click(cx.listener(move |_, _, _, cx| {
+                            navigate(selection.destination(kind), cx);
+                        }))
+                })
+                .collect();
+            if !custom_names.is_empty() {
+                items.push(MenuItem::separator("library-status-custom-separator"));
+                for (index, name) in custom_names.into_iter().enumerate() {
+                    let count = library.count_in(&LibraryList::Custom(name.clone()));
+                    let label = format!("{name} · {count}");
+                    let selection = LibrarySelection::Custom(SharedString::from(name));
+                    let checked = selection == current;
+                    items.push(
+                        MenuItem::new(("library-custom", index), label)
+                            .checked(checked)
+                            .on_click(cx.listener(move |_, _, _, cx| {
+                                navigate(selection.destination(kind), cx);
+                            })),
+                    );
+                }
+            }
             Picker::new("library-status", &self.popovers, status_label)
                 .name("Library")
                 .items(items)
@@ -1039,8 +1109,8 @@ impl LibraryView {
         let gap = grid_gap(theme.metrics.pad);
         let columns = (((content_w + gap) / (poster + gap)).floor().max(1.)) as usize;
         let grid_w = poster * columns as f32 + gap * columns.saturating_sub(1) as f32;
-        let filter = self.status_filter();
-        let count = self.library.read(cx).shown_len(Some(filter));
+        let list = self.current_list();
+        let count = self.library.read(cx).shown_len_in(&list);
         let rows = count.div_ceil(columns);
         let library = self.library.clone();
         let kind = self.kind;
@@ -1060,7 +1130,7 @@ impl LibraryView {
                     .w_full()
                     .gap(gap)
                     .children((start..end).map(|index| {
-                        let entry = library.read(cx).shown_entry_at(Some(filter), index);
+                        let entry = library.read(cx).shown_entry_at_in(&list, index);
                         let mut card = MediaCard::new(
                             ("library-card", index),
                             kind,
@@ -1208,7 +1278,7 @@ impl LibraryView {
     /// something worth planning.
     fn empty(&self, _cx: &Context<Self>) -> AnyElement {
         let kind = self.kind;
-        let name = self.tab.name_on(kind);
+        let name = self.selection.name(kind);
         let kind_name = kind.name();
         div()
             .flex()
@@ -1314,17 +1384,13 @@ impl Render for LibraryView {
             LibraryState::Failed(reason) => self.failure(reason, cx),
             _ => {
                 let ready = matches!(state, LibraryState::Ready);
-                let status = Some(self.status_filter());
-                let total = self.library.read(cx).len(status);
-                let shown = self.library.read(cx).shown_len(status);
+                let list = self.current_list();
+                let total = self.library.read(cx).len_in(&list);
+                let shown = self.library.read(cx).shown_len_in(&list);
                 if ready && total == 0 {
                     self.empty(cx)
                 } else if ready && shown == 0 {
-                    library_filter::no_matches(
-                        &self.library,
-                        self.tab.name_on(self.kind).into(),
-                        cx,
-                    )
+                    library_filter::no_matches(&self.library, self.selection.name(self.kind), cx)
                 } else {
                     match view_mode {
                         LibraryViewMode::Grid => match ready {

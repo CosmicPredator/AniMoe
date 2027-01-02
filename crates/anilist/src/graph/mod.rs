@@ -17,4 +17,5 @@ pub(crate) mod notify;
 pub(crate) mod people;
 pub(crate) mod response;
 pub(crate) mod scalar;
+pub(crate) mod startup;
 pub(crate) mod user;
